@@ -92,7 +92,64 @@ function trimScannerMargins(
     const srcStart = ((top + y) * width + left) * 4;
     rgba.copy(cropped, y * newW * 4, srcStart, srcStart + newW * 4);
   }
-  return { width: newW, height: newH, rgba: cropped };
+  return centerSubjectHorizontally(newW, newH, cropped);
+}
+
+function centerSubjectHorizontally(
+  width: number,
+  height: number,
+  rgba: Buffer
+): { width: number; height: number; rgba: Buffer } {
+  if (width < 40 || height < 40) return { width, height, rgba };
+
+  const lum = (x: number, y: number): number => {
+    const i = (y * width + x) * 4;
+    return 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
+  };
+
+  const yStart = Math.floor(height * 0.15);
+  const yEnd = Math.floor(height * 0.75);
+  let totalEnergy = 0;
+  let weightedX = 0;
+
+  for (let x = 2; x < width - 2; x++) {
+    let colE = 0;
+    for (let y = yStart; y < yEnd; y++) {
+      colE += Math.abs(lum(x, y) - lum(x - 1, y));
+    }
+    // Suppress weak background noise
+    const avgE = colE / (yEnd - yStart);
+    if (avgE > 4) {
+      totalEnergy += colE;
+      weightedX += x * colE;
+    }
+  }
+
+  if (totalEnergy <= 0) return { width, height, rgba };
+
+  const cx = weightedX / totalEnergy;
+  const mid = width / 2;
+  const shift = cx - mid;
+
+  // Only re-center if off-center by at least 3% of width
+  if (Math.abs(shift) < width * 0.03) {
+    return { width, height, rgba };
+  }
+
+  // Trim excess from the opposite side so cx moves toward the center
+  const maxTrim = Math.floor(width * 0.16);
+  const trimAmount = Math.min(Math.round(Math.abs(shift) * 1.4), maxTrim);
+  const left = shift > 0 ? trimAmount : 0;
+  const right = shift < 0 ? width - 1 - trimAmount : width - 1;
+  const newW = right - left + 1;
+  if (newW < 36 || newW === width) return { width, height, rgba };
+
+  const out = Buffer.alloc(newW * height * 4);
+  for (let y = 0; y < height; y++) {
+    const srcStart = (y * width + left) * 4;
+    rgba.copy(out, y * newW * 4, srcStart, srcStart + newW * 4);
+  }
+  return { width: newW, height, rgba: out };
 }
 
 function encodeRgbaToPng(width: number, height: number, rgba: Buffer): Buffer {
