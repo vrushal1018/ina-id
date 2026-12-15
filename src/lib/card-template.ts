@@ -165,7 +165,8 @@ export function renderIdCardHtml(
       width: 100%;
       height: 100%;
       object-fit: cover;
-      object-position: top center;
+      object-position: center 20%;
+      image-rendering: auto;
       display: block;
     }
 
@@ -187,11 +188,11 @@ export function renderIdCardHtml(
     .field-row {
       display: flex;
       align-items: flex-end;
-      font-size: 6.6pt;
+      font-size: 6.5pt;
       line-height: 1.2;
       min-height: 3.1mm;
       padding-left: 2.5mm;
-      padding-right: 7.5mm;
+      padding-right: 1.5mm;
     }
 
     .field-row.dob-row {
@@ -215,17 +216,17 @@ export function renderIdCardHtml(
     .field-value {
       flex: 1;
       border-bottom: 0.25mm solid #111111;
-      padding: 0 0.8mm 0.2mm 0.8mm;
+      padding: 0 0.6mm 0.2mm 0.6mm;
       font-weight: 600;
       color: #0f172a;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      font-size: 6.5pt;
+      font-size: 6pt;
     }
 
     .field-value.name-val {
-      font-size: 6.4pt;
+      font-size: 5.9pt;
     }
 
     .dob-gender-wrap {
