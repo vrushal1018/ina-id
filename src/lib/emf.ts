@@ -21,7 +21,68 @@ function pngChunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
 }
 
+function trimScannerMargins(
+  width: number,
+  height: number,
+  rgba: Buffer
+): { width: number; height: number; rgba: Buffer } {
+  const isNearWhite = (x: number, y: number): boolean => {
+    const idx = (y * width + x) * 4;
+    return rgba[idx] > 232 && rgba[idx + 1] > 232 && rgba[idx + 2] > 232;
+  };
+
+  const isMarginRow = (y: number): boolean => {
+    let whiteCount = 0;
+    for (let x = 0; x < width; x++) {
+      if (isNearWhite(x, y)) whiteCount++;
+    }
+    return whiteCount / width >= 0.9;
+  };
+
+  const isMarginCol = (x: number, yStart: number, yEnd: number): boolean => {
+    let whiteCount = 0;
+    const h = yEnd - yStart + 1;
+    for (let y = yStart; y <= yEnd; y++) {
+      if (isNearWhite(x, y)) whiteCount++;
+    }
+    return whiteCount / h >= 0.9;
+  };
+
+  let top = 0;
+  let bottom = height - 1;
+  let left = 0;
+  let right = width - 1;
+
+  const maxTrimY = Math.floor(height * 0.25);
+  const maxTrimX = Math.floor(width * 0.25);
+
+  while (top < maxTrimY && isMarginRow(top)) top++;
+  while (bottom > height - 1 - maxTrimY && bottom > top + 20 && isMarginRow(bottom))
+    bottom--;
+  while (left < maxTrimX && isMarginCol(left, top, bottom)) left++;
+  while (right > width - 1 - maxTrimX && right > left + 20 && isMarginCol(right, top, bottom))
+    right--;
+
+  const newW = right - left + 1;
+  const newH = bottom - top + 1;
+  if (newW < 30 || newH < 30 || (newW === width && newH === height)) {
+    return { width, height, rgba };
+  }
+
+  const cropped = Buffer.alloc(newW * newH * 4);
+  for (let y = 0; y < newH; y++) {
+    const srcStart = ((top + y) * width + left) * 4;
+    rgba.copy(cropped, y * newW * 4, srcStart, srcStart + newW * 4);
+  }
+  return { width: newW, height: newH, rgba: cropped };
+}
+
 function encodeRgbaToPng(width: number, height: number, rgba: Buffer): Buffer {
+  const trimmed = trimScannerMargins(width, height, rgba);
+  width = trimmed.width;
+  height = trimmed.height;
+  rgba = trimmed.rgba;
+
   const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
   const ihdr = Buffer.alloc(13);

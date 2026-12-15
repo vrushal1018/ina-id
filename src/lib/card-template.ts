@@ -166,6 +166,8 @@ export function renderIdCardHtml(
       height: 100%;
       object-fit: cover;
       object-position: center 20%;
+      transform: scale(1.12);
+      transform-origin: center 22%;
       image-rendering: auto;
       display: block;
     }
