@@ -374,10 +374,10 @@ export async function parseAndValidateExcel(
     }
   }
 
-  // 2. Fallback: Direct OOXML ZIP inspection for drawings & Excel 365 Place-in-Cell images
-  if (embeddedByRow.size === 0) {
-    const zipImages = await extractEmbeddedImagesFromXlsxZip(buffer);
-    for (const [rowNum, imgData] of zipImages.entries()) {
+  // 2. Supplement any missing rows via direct OOXML ZIP inspection
+  const zipImages = await extractEmbeddedImagesFromXlsxZip(buffer);
+  for (const [rowNum, imgData] of zipImages.entries()) {
+    if (!embeddedByRow.has(rowNum)) {
       embeddedByRow.set(rowNum, imgData);
     }
   }
