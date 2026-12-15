@@ -40,6 +40,7 @@ export interface BatchRecord {
   valid_records: number;
   failed_records: number;
   generated_records: number;
+  office_id: string;
   status: BatchStatus;
   created_at: string;
   completed_at: string | null;
@@ -68,6 +69,7 @@ export interface EmployeeRecord {
   photo_zoom: number;
   photo_offset_x: number;
   photo_offset_y: number;
+  office_id: string;
   pdf_storage_key: string | null;
   generation_status: GenerationStatus;
   generation_error: string | null;
@@ -106,6 +108,7 @@ export function getDb(): DatabaseSync {
       valid_records INTEGER NOT NULL DEFAULT 0,
       failed_records INTEGER NOT NULL DEFAULT 0,
       generated_records INTEGER NOT NULL DEFAULT 0,
+      office_id TEXT NOT NULL DEFAULT 'mumbai-hq',
       status TEXT NOT NULL DEFAULT 'uploaded',
       created_at TEXT NOT NULL,
       completed_at TEXT,
@@ -130,6 +133,7 @@ export function getDb(): DatabaseSync {
       photo_zoom REAL NOT NULL DEFAULT 1.05,
       photo_offset_x REAL NOT NULL DEFAULT 0,
       photo_offset_y REAL NOT NULL DEFAULT 0,
+      office_id TEXT NOT NULL DEFAULT 'mumbai-hq',
       pdf_storage_key TEXT,
       generation_status TEXT NOT NULL DEFAULT 'pending',
       generation_error TEXT,
@@ -154,6 +158,13 @@ export function getDb(): DatabaseSync {
   }
   if (!colNames.has("photo_offset_y")) {
     db.exec("ALTER TABLE employees ADD COLUMN photo_offset_y REAL NOT NULL DEFAULT 0;");
+  }
+  if (!colNames.has("office_id")) {
+    db.exec("ALTER TABLE employees ADD COLUMN office_id TEXT NOT NULL DEFAULT 'mumbai-hq';");
+  }
+  const batchCols = db.prepare("PRAGMA table_info(batches)").all() as Array<{ name: string }>;
+  if (!batchCols.some((c) => c.name === "office_id")) {
+    db.exec("ALTER TABLE batches ADD COLUMN office_id TEXT NOT NULL DEFAULT 'mumbai-hq';");
   }
 
   // Seed default admin user if users table is empty
@@ -312,6 +323,7 @@ function mapEmployeeRow(row: Record<string, unknown>): EmployeeRecord {
     photo_zoom: typeof row.photo_zoom === "number" ? row.photo_zoom : 1.05,
     photo_offset_x: typeof row.photo_offset_x === "number" ? row.photo_offset_x : 0,
     photo_offset_y: typeof row.photo_offset_y === "number" ? row.photo_offset_y : 0,
+    office_id: (row.office_id as string) || "mumbai-hq",
     pdf_storage_key: (row.pdf_storage_key as string | null) ?? null,
     generation_status: row.generation_status as GenerationStatus,
     generation_error: (row.generation_error as string | null) ?? null,
@@ -324,9 +336,19 @@ function mapEmployeeRow(row: Record<string, unknown>): EmployeeRecord {
 export function insertEmployees(
   employees: Omit<
     EmployeeRecord,
-    "created_at" | "updated_at" | "photo_zoom" | "photo_offset_x" | "photo_offset_y"
+    | "created_at"
+    | "updated_at"
+    | "photo_zoom"
+    | "photo_offset_x"
+    | "photo_offset_y"
+    | "office_id"
   >[] &
-    Partial<Pick<EmployeeRecord, "photo_zoom" | "photo_offset_x" | "photo_offset_y">>[]
+    Partial<
+      Pick<
+        EmployeeRecord,
+        "photo_zoom" | "photo_offset_x" | "photo_offset_y" | "office_id"
+      >
+    >[]
 ): void {
   const db = getDb();
   const now = new Date().toISOString();
@@ -334,10 +356,10 @@ export function insertEmployees(
     INSERT INTO employees (
       id, batch_id, row_number, employee_id, name, dob, gender, doj,
       designation, uid, emergency_contact, blood_group, photo_filename,
-      photo_storage_key, photo_zoom, photo_offset_x, photo_offset_y,
+      photo_storage_key, photo_zoom, photo_offset_x, photo_offset_y, office_id,
       pdf_storage_key, generation_status, generation_error,
       validation_errors, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   db.exec("BEGIN");
@@ -361,6 +383,7 @@ export function insertEmployees(
         emp.photo_zoom ?? 1.05,
         emp.photo_offset_x ?? 0,
         emp.photo_offset_y ?? 0,
+        emp.office_id ?? "mumbai-hq",
         emp.pdf_storage_key,
         emp.generation_status,
         emp.generation_error,
@@ -401,6 +424,7 @@ export function updateEmployee(
     photo_zoom: number;
     photo_offset_x: number;
     photo_offset_y: number;
+    office_id: string;
     pdf_storage_key: string | null;
     generation_status: GenerationStatus;
     generation_error: string | null;
@@ -427,6 +451,10 @@ export function updateEmployee(
     fields.push("photo_offset_y = ?");
     values.push(updates.photo_offset_y);
   }
+  if (updates.office_id !== undefined) {
+    fields.push("office_id = ?");
+    values.push(updates.office_id);
+  }
   if (updates.pdf_storage_key !== undefined) {
     fields.push("pdf_storage_key = ?");
     values.push(updates.pdf_storage_key);
@@ -448,4 +476,22 @@ export function updateEmployee(
   db.prepare(`UPDATE employees SET ${fields.join(", ")} WHERE id = ?`).run(
     ...values
   );
+}
+
+export function updateBatchOffice(batchId: string, officeId: string): void {
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.exec("BEGIN");
+  try {
+    db.prepare(
+      "UPDATE batches SET office_id = ?, generated_records = 0, status = CASE WHEN valid_records > 0 THEN 'ready' ELSE status END WHERE id = ?"
+    ).run(officeId, batchId);
+    db.prepare(
+      "UPDATE employees SET office_id = ?, pdf_storage_key = NULL, generation_status = CASE WHEN generation_status = 'completed' THEN 'valid' ELSE generation_status END, updated_at = ? WHERE batch_id = ?"
+    ).run(officeId, now, batchId);
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }

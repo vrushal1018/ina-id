@@ -171,6 +171,7 @@ export async function POST(req: Request) {
         photo_zoom: 1.05,
         photo_offset_x: 0,
         photo_offset_y: 0,
+        office_id: "mumbai-hq",
         pdf_storage_key: null,
         generation_status: isValid ? "valid" : "invalid",
         generation_error: null,

@@ -3,6 +3,7 @@ import type { EmployeeRecord } from "@/lib/db";
 import { readPrivateFile } from "@/lib/storage";
 import { convertEmfToPng } from "@/lib/emf";
 import { convertImageToWhiteBgPng } from "@/lib/photo-bg";
+import { getOfficeById } from "@/lib/offices";
 import type { CardEmployeeData } from "@/lib/card-template";
 
 function mimeFromExt(filePath: string): string {
@@ -54,6 +55,7 @@ export async function buildCardData(
     photoZoom: employee.photo_zoom,
     photoOffsetX: employee.photo_offset_x,
     photoOffsetY: employee.photo_offset_y,
+    officeAddress: getOfficeById(employee.office_id).address,
   };
 }
 

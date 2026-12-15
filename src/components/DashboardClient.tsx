@@ -27,7 +27,9 @@ import {
   ArrowDown,
   RotateCcw,
   Check,
+  MapPin,
 } from "lucide-react";
+import { OFFICE_LOCATIONS, DEFAULT_OFFICE_ID } from "@/lib/offices";
 
 interface UserInfo {
   id: string;
@@ -46,6 +48,7 @@ interface BatchItem {
   valid_records: number;
   failed_records: number;
   generated_records: number;
+  office_id?: string;
   status: string;
   created_at: string;
   completed_at: string | null;
@@ -74,6 +77,7 @@ interface EmployeeItem {
   photo_zoom?: number;
   photo_offset_x?: number;
   photo_offset_y?: number;
+  office_id?: string;
   pdf_storage_key: string | null;
   generation_status: string;
   generation_error: string | null;
@@ -132,6 +136,8 @@ export default function DashboardClient({
   const [photoOffsetY, setPhotoOffsetY] = useState(0);
   const [savingPhoto, setSavingPhoto] = useState(false);
   const [photoSavedMsg, setPhotoSavedMsg] = useState("");
+  const [updatingOffice, setUpdatingOffice] = useState(false);
+  const [previewVersion, setPreviewVersion] = useState(0);
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
 
   const fetchBatchDetails = useCallback(async (batchId: string) => {
@@ -243,6 +249,57 @@ export default function DashboardClient({
     setPhotoOffsetX(emp.photo_offset_x ?? 0);
     setPhotoOffsetY(emp.photo_offset_y ?? 0);
     setPhotoSavedMsg("");
+    setPreviewVersion((v) => v + 1);
+  }
+
+  async function handleBatchOfficeChange(officeId: string) {
+    if (!activeBatch) return;
+    setUpdatingOffice(true);
+    setActionError("");
+    try {
+      const res = await fetch(`/api/batches/${activeBatch.id}/office`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ officeId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Failed to update office address.");
+        return;
+      }
+      setActiveBatch(data.batch);
+      setEmployees(data.employees || []);
+      setBatches((prev) =>
+        prev.map((b) => (b.id === data.batch.id ? data.batch : b))
+      );
+    } finally {
+      setUpdatingOffice(false);
+    }
+  }
+
+  async function handleEmployeeOfficeChange(officeId: string) {
+    if (!previewEmployee) return;
+    setUpdatingOffice(true);
+    try {
+      const res = await fetch(`/api/employees/${previewEmployee.id}/office`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ officeId }),
+      });
+      const data = await res.json();
+      if (res.ok && data.employee) {
+        setPreviewEmployee(data.employee);
+        setEmployees((prev) =>
+          prev.map((e) => (e.id === data.employee.id ? data.employee : e))
+        );
+        setPreviewVersion((v) => v + 1);
+        if (selectedBatchId) {
+          fetchBatchDetails(selectedBatchId);
+        }
+      }
+    } finally {
+      setUpdatingOffice(false);
+    }
   }
 
   function applyLivePhotoTransform(zoom: number, offsetX: number, offsetY: number) {
@@ -601,6 +658,32 @@ export default function DashboardClient({
                   </div>
                 </div>
 
+                <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs text-slate-700">
+                    <MapPin className="h-4 w-4 text-[#0089C7] shrink-0" />
+                    <span className="font-semibold">
+                      Reverse-Side Office Address (Page 2):
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 flex-1 max-w-md">
+                    <select
+                      value={activeBatch.office_id || DEFAULT_OFFICE_ID}
+                      disabled={updatingOffice || generating}
+                      onChange={(e) => handleBatchOfficeChange(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-[#0089C7] focus:outline-none cursor-pointer disabled:opacity-60"
+                    >
+                      {OFFICE_LOCATIONS.map((office) => (
+                        <option key={office.id} value={office.id}>
+                          {office.label}
+                        </option>
+                      ))}
+                    </select>
+                    {updatingOffice && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0089C7] shrink-0" />
+                    )}
+                  </div>
+                </div>
+
                 {actionError && (
                   <div className="mt-4 rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-700 flex items-center gap-2">
                     <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -827,13 +910,33 @@ export default function DashboardClient({
             <div className="flex-1 bg-slate-200 overflow-auto p-2">
               <iframe
                 ref={previewIframeRef}
-                src={`/api/employees/${previewEmployee.id}/preview`}
+                src={`/api/employees/${previewEmployee.id}/preview?v=${previewVersion}`}
                 onLoad={() =>
                   applyLivePhotoTransform(photoZoom, photoOffsetX, photoOffsetY)
                 }
                 title="ID Card Preview"
                 className="w-full h-[410px] rounded-lg border-0 bg-transparent"
               />
+            </div>
+
+            {/* Reverse-Side Address Selector inside Preview */}
+            <div className="px-5 py-2.5 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-[#0089C7]" />
+                Back-Side Office Address:
+              </label>
+              <select
+                value={previewEmployee.office_id || DEFAULT_OFFICE_ID}
+                disabled={updatingOffice}
+                onChange={(e) => handleEmployeeOfficeChange(e.target.value)}
+                className="flex-1 max-w-sm rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800 focus:border-[#0089C7] focus:outline-none cursor-pointer"
+              >
+                {OFFICE_LOCATIONS.map((office) => (
+                  <option key={office.id} value={office.id}>
+                    {office.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {/* Interactive Photo Zoom & Alignment Controls */}

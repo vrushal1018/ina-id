@@ -15,6 +15,7 @@ export interface CardEmployeeData {
   photoZoom?: number;
   photoOffsetX?: number;
   photoOffsetY?: number;
+  officeAddress?: string;
 }
 
 function escapeHtml(str: string): string {
@@ -57,6 +58,13 @@ export function renderIdCardHtml(
   const photoBlock = employee.photoDataUrl
     ? `<img src="${employee.photoDataUrl}" alt="${escapeHtml(employee.name)}" class="photo-img" style="transform: translate(${offsetX}%, ${offsetY}%) scale(${zoom}); transform-origin: center center;" />`
     : `<div class="photo-placeholder">PHOTO</div>`;
+
+  const defaultAddress =
+    "1st Floor, C Wing, MBC Tech Park,\nMBC Compound, Sainath Nagar,\nKasarvadavli, Ghodbunder Road, Thane West,\nMumbai - 400615, Maharashtra, India";
+  const addressHtml = escapeHtml(employee.officeAddress || defaultAddress).replace(
+    /\n/g,
+    "<br />"
+  );
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -449,10 +457,7 @@ export function renderIdCardHtml(
 
         <div class="company-address">
           Ina TechFM Global Solution Pvt. Ltd.<br />
-          1st Floor, C Wing, MBC Tech Park,<br />
-          MBC Compound, Sainath Nagar,<br />
-          Kasarvadavli, Ghodbunder Road, Thane West,<br />
-          Mumbai - 400615, Maharashtra, India
+          ${addressHtml}
         </div>
       </div>
 
