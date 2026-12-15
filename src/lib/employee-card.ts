@@ -43,6 +43,9 @@ export async function buildCardData(
     emergency_contact: employee.emergency_contact,
     blood_group: employee.blood_group,
     photoDataUrl,
+    photoZoom: employee.photo_zoom,
+    photoOffsetX: employee.photo_offset_x,
+    photoOffsetY: employee.photo_offset_y,
   };
 }
 

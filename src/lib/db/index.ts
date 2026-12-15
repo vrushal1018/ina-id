@@ -65,6 +65,9 @@ export interface EmployeeRecord {
   blood_group: string;
   photo_filename: string;
   photo_storage_key: string | null;
+  photo_zoom: number;
+  photo_offset_x: number;
+  photo_offset_y: number;
   pdf_storage_key: string | null;
   generation_status: GenerationStatus;
   generation_error: string | null;
@@ -124,6 +127,9 @@ export function getDb(): DatabaseSync {
       blood_group TEXT NOT NULL DEFAULT '',
       photo_filename TEXT NOT NULL DEFAULT '',
       photo_storage_key TEXT,
+      photo_zoom REAL NOT NULL DEFAULT 1.05,
+      photo_offset_x REAL NOT NULL DEFAULT 0,
+      photo_offset_y REAL NOT NULL DEFAULT 0,
       pdf_storage_key TEXT,
       generation_status TEXT NOT NULL DEFAULT 'pending',
       generation_error TEXT,
@@ -136,6 +142,19 @@ export function getDb(): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_employees_batch ON employees(batch_id);
     CREATE INDEX IF NOT EXISTS idx_employees_batch_empid ON employees(batch_id, employee_id);
   `);
+
+  // Safe migrations for existing databases
+  const empCols = db.prepare("PRAGMA table_info(employees)").all() as Array<{ name: string }>;
+  const colNames = new Set(empCols.map((c) => c.name));
+  if (!colNames.has("photo_zoom")) {
+    db.exec("ALTER TABLE employees ADD COLUMN photo_zoom REAL NOT NULL DEFAULT 1.05;");
+  }
+  if (!colNames.has("photo_offset_x")) {
+    db.exec("ALTER TABLE employees ADD COLUMN photo_offset_x REAL NOT NULL DEFAULT 0;");
+  }
+  if (!colNames.has("photo_offset_y")) {
+    db.exec("ALTER TABLE employees ADD COLUMN photo_offset_y REAL NOT NULL DEFAULT 0;");
+  }
 
   // Seed default admin user if users table is empty
   const countRow = db.prepare("SELECT COUNT(*) as cnt FROM users").get() as {
@@ -290,6 +309,9 @@ function mapEmployeeRow(row: Record<string, unknown>): EmployeeRecord {
     blood_group: row.blood_group as string,
     photo_filename: row.photo_filename as string,
     photo_storage_key: (row.photo_storage_key as string | null) ?? null,
+    photo_zoom: typeof row.photo_zoom === "number" ? row.photo_zoom : 1.05,
+    photo_offset_x: typeof row.photo_offset_x === "number" ? row.photo_offset_x : 0,
+    photo_offset_y: typeof row.photo_offset_y === "number" ? row.photo_offset_y : 0,
     pdf_storage_key: (row.pdf_storage_key as string | null) ?? null,
     generation_status: row.generation_status as GenerationStatus,
     generation_error: (row.generation_error as string | null) ?? null,
@@ -300,7 +322,11 @@ function mapEmployeeRow(row: Record<string, unknown>): EmployeeRecord {
 }
 
 export function insertEmployees(
-  employees: Omit<EmployeeRecord, "created_at" | "updated_at">[]
+  employees: Omit<
+    EmployeeRecord,
+    "created_at" | "updated_at" | "photo_zoom" | "photo_offset_x" | "photo_offset_y"
+  >[] &
+    Partial<Pick<EmployeeRecord, "photo_zoom" | "photo_offset_x" | "photo_offset_y">>[]
 ): void {
   const db = getDb();
   const now = new Date().toISOString();
@@ -308,9 +334,10 @@ export function insertEmployees(
     INSERT INTO employees (
       id, batch_id, row_number, employee_id, name, dob, gender, doj,
       designation, uid, emergency_contact, blood_group, photo_filename,
-      photo_storage_key, pdf_storage_key, generation_status, generation_error,
+      photo_storage_key, photo_zoom, photo_offset_x, photo_offset_y,
+      pdf_storage_key, generation_status, generation_error,
       validation_errors, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   db.exec("BEGIN");
@@ -331,6 +358,9 @@ export function insertEmployees(
         emp.blood_group,
         emp.photo_filename,
         emp.photo_storage_key,
+        emp.photo_zoom ?? 1.05,
+        emp.photo_offset_x ?? 0,
+        emp.photo_offset_y ?? 0,
         emp.pdf_storage_key,
         emp.generation_status,
         emp.generation_error,
@@ -368,6 +398,9 @@ export function updateEmployee(
   id: string,
   updates: Partial<{
     photo_storage_key: string | null;
+    photo_zoom: number;
+    photo_offset_x: number;
+    photo_offset_y: number;
     pdf_storage_key: string | null;
     generation_status: GenerationStatus;
     generation_error: string | null;
@@ -376,11 +409,23 @@ export function updateEmployee(
 ): void {
   const db = getDb();
   const fields: string[] = ["updated_at = ?"];
-  const values: (string | null)[] = [new Date().toISOString()];
+  const values: (string | number | null)[] = [new Date().toISOString()];
 
   if (updates.photo_storage_key !== undefined) {
     fields.push("photo_storage_key = ?");
     values.push(updates.photo_storage_key);
+  }
+  if (updates.photo_zoom !== undefined) {
+    fields.push("photo_zoom = ?");
+    values.push(updates.photo_zoom);
+  }
+  if (updates.photo_offset_x !== undefined) {
+    fields.push("photo_offset_x = ?");
+    values.push(updates.photo_offset_x);
+  }
+  if (updates.photo_offset_y !== undefined) {
+    fields.push("photo_offset_y = ?");
+    values.push(updates.photo_offset_y);
   }
   if (updates.pdf_storage_key !== undefined) {
     fields.push("pdf_storage_key = ?");

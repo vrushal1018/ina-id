@@ -12,6 +12,9 @@ export interface CardEmployeeData {
   emergency_contact: string;
   blood_group: string;
   photoDataUrl?: string | null;
+  photoZoom?: number;
+  photoOffsetX?: number;
+  photoOffsetY?: number;
 }
 
 function escapeHtml(str: string): string {
@@ -47,8 +50,12 @@ export function renderIdCardHtml(
 ): string {
   const forPreview = options?.forPreview ?? false;
 
+  const zoom = employee.photoZoom ?? 1.05;
+  const offsetX = employee.photoOffsetX ?? 0;
+  const offsetY = employee.photoOffsetY ?? 0;
+
   const photoBlock = employee.photoDataUrl
-    ? `<img src="${employee.photoDataUrl}" alt="${escapeHtml(employee.name)}" class="photo-img" />`
+    ? `<img src="${employee.photoDataUrl}" alt="${escapeHtml(employee.name)}" class="photo-img" style="transform: translate(${offsetX}%, ${offsetY}%) scale(${zoom}); transform-origin: center center;" />`
     : `<div class="photo-placeholder">PHOTO</div>`;
 
   return `<!DOCTYPE html>
@@ -166,10 +173,9 @@ export function renderIdCardHtml(
       height: 100%;
       object-fit: cover;
       object-position: center 25%;
-      transform: scale(1.05);
-      transform-origin: center center;
       image-rendering: auto;
       display: block;
+      transition: transform 0.08s ease-out;
     }
 
     .photo-placeholder {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   FileSpreadsheet,
@@ -19,6 +19,14 @@ import {
   Image as ImageIcon,
   X,
   ShieldCheck,
+  ZoomIn,
+  ZoomOut,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowDown,
+  RotateCcw,
+  Check,
 } from "lucide-react";
 
 interface UserInfo {
@@ -63,6 +71,9 @@ interface EmployeeItem {
   blood_group: string;
   photo_filename: string;
   photo_storage_key: string | null;
+  photo_zoom?: number;
+  photo_offset_x?: number;
+  photo_offset_y?: number;
   pdf_storage_key: string | null;
   generation_status: string;
   generation_error: string | null;
@@ -116,6 +127,12 @@ export default function DashboardClient({
   const [previewEmployee, setPreviewEmployee] = useState<EmployeeItem | null>(
     null
   );
+  const [photoZoom, setPhotoZoom] = useState(1.05);
+  const [photoOffsetX, setPhotoOffsetX] = useState(0);
+  const [photoOffsetY, setPhotoOffsetY] = useState(0);
+  const [savingPhoto, setSavingPhoto] = useState(false);
+  const [photoSavedMsg, setPhotoSavedMsg] = useState("");
+  const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
 
   const fetchBatchDetails = useCallback(async (batchId: string) => {
     setLoadingBatch(true);
@@ -217,6 +234,59 @@ export default function DashboardClient({
       setActionError("Network error while generating PDFs.");
     } finally {
       setGenerating(false);
+    }
+  }
+
+  function openPreview(emp: EmployeeItem) {
+    setPreviewEmployee(emp);
+    setPhotoZoom(emp.photo_zoom ?? 1.05);
+    setPhotoOffsetX(emp.photo_offset_x ?? 0);
+    setPhotoOffsetY(emp.photo_offset_y ?? 0);
+    setPhotoSavedMsg("");
+  }
+
+  function applyLivePhotoTransform(zoom: number, offsetX: number, offsetY: number) {
+    const doc = previewIframeRef.current?.contentDocument;
+    const img = doc?.querySelector(".photo-img") as HTMLImageElement | null;
+    if (img) {
+      img.style.transform = `translate(${offsetX}%, ${offsetY}%) scale(${zoom})`;
+      img.style.transformOrigin = "center center";
+    }
+  }
+
+  useEffect(() => {
+    if (previewEmployee) {
+      applyLivePhotoTransform(photoZoom, photoOffsetX, photoOffsetY);
+    }
+  }, [photoZoom, photoOffsetX, photoOffsetY, previewEmployee]);
+
+  async function handleSavePhotoFraming() {
+    if (!previewEmployee) return;
+    setSavingPhoto(true);
+    setPhotoSavedMsg("");
+    try {
+      const res = await fetch(`/api/employees/${previewEmployee.id}/photo`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          zoom: photoZoom,
+          offsetX: photoOffsetX,
+          offsetY: photoOffsetY,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.employee) {
+        setPreviewEmployee(data.employee);
+        setEmployees((prev) =>
+          prev.map((e) => (e.id === data.employee.id ? data.employee : e))
+        );
+        if (selectedBatchId) {
+          fetchBatchDetails(selectedBatchId);
+        }
+        setPhotoSavedMsg("Saved!");
+      }
+    } finally {
+      setSavingPhoto(false);
     }
   }
 
@@ -693,11 +763,11 @@ export default function DashboardClient({
                               </td>
                               <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
                                 <button
-                                  onClick={() => setPreviewEmployee(emp)}
+                                  onClick={() => openPreview(emp)}
                                   className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition cursor-pointer"
                                 >
                                   <Eye className="h-3 w-3" />
-                                  Preview
+                                  Preview / Adjust
                                 </button>
                                 {emp.validation_errors.length === 0 && (
                                   <a
@@ -756,11 +826,143 @@ export default function DashboardClient({
             </div>
             <div className="flex-1 bg-slate-200 overflow-auto p-2">
               <iframe
+                ref={previewIframeRef}
                 src={`/api/employees/${previewEmployee.id}/preview`}
+                onLoad={() =>
+                  applyLivePhotoTransform(photoZoom, photoOffsetX, photoOffsetY)
+                }
                 title="ID Card Preview"
-                className="w-full h-[460px] rounded-lg border-0 bg-transparent"
+                className="w-full h-[410px] rounded-lg border-0 bg-transparent"
               />
             </div>
+
+            {/* Interactive Photo Zoom & Alignment Controls */}
+            {previewEmployee.photo_storage_key && (
+              <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-700">
+                    Adjust Photo Zoom &amp; Center Alignment
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {photoSavedMsg && (
+                      <span className="text-xs font-medium text-emerald-600 flex items-center gap-1">
+                        <Check className="h-3.5 w-3.5" />
+                        {photoSavedMsg}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPhotoZoom(1.05);
+                        setPhotoOffsetX(0);
+                        setPhotoOffsetY(0);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700 cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Reset
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSavePhotoFraming}
+                      disabled={savingPhoto}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-3 py-1 text-[11px] font-semibold cursor-pointer"
+                    >
+                      {savingPhoto ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Check className="h-3 w-3" />
+                      )}
+                      Save Photo
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 text-xs">
+                  {/* Zoom Slider */}
+                  <div className="flex items-center gap-2 flex-1 min-w-[190px]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPhotoZoom((z) => Math.max(0.85, Number((z - 0.05).toFixed(2))))
+                      }
+                      className="p-1 rounded border border-slate-300 bg-white hover:bg-slate-100 cursor-pointer"
+                      title="Zoom Out"
+                    >
+                      <ZoomOut className="h-3.5 w-3.5 text-slate-600" />
+                    </button>
+                    <input
+                      type="range"
+                      min={0.85}
+                      max={2.0}
+                      step={0.05}
+                      value={photoZoom}
+                      onChange={(e) => setPhotoZoom(Number(e.target.value))}
+                      className="w-full accent-[#0089C7] cursor-pointer"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPhotoZoom((z) => Math.min(2.0, Number((z + 0.05).toFixed(2))))
+                      }
+                      className="p-1 rounded border border-slate-300 bg-white hover:bg-slate-100 cursor-pointer"
+                      title="Zoom In"
+                    >
+                      <ZoomIn className="h-3.5 w-3.5 text-slate-600" />
+                    </button>
+                    <span className="font-mono text-[11px] text-slate-600 w-10 text-right">
+                      {photoZoom.toFixed(2)}x
+                    </span>
+                  </div>
+
+                  {/* Left / Center / Right & Up / Down Nudge */}
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setPhotoOffsetX((x) => Math.max(-40, x - 3))}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-medium text-slate-700 cursor-pointer"
+                      title="Move Photo Left"
+                    >
+                      <ArrowLeft className="h-3 w-3" />
+                      Left
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPhotoOffsetX(0)}
+                      className="px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-medium text-slate-700 cursor-pointer"
+                      title="Center Horizontally"
+                    >
+                      Center
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPhotoOffsetX((x) => Math.min(40, x + 3))}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-medium text-slate-700 cursor-pointer"
+                      title="Move Photo Right"
+                    >
+                      Right
+                      <ArrowRight className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPhotoOffsetY((y) => Math.max(-40, y - 3))}
+                      className="p-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
+                      title="Move Photo Up"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPhotoOffsetY((y) => Math.min(40, y + 3))}
+                      className="p-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
+                      title="Move Photo Down"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
