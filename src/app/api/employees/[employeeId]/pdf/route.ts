@@ -6,6 +6,8 @@ import { buildCardData, formatPdfFilename } from "@/lib/employee-card";
 import { generateEmployeeCardPdf } from "@/lib/pdf-generator";
 import { fileExists, readPrivateFile, savePrivateFile } from "@/lib/storage";
 
+export const maxDuration = 60;
+
 export async function GET(
   _req: Request,
   context: { params: Promise<{ employeeId: string }> }

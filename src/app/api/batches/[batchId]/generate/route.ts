@@ -11,6 +11,8 @@ import { buildCardData, formatPdfFilename } from "@/lib/employee-card";
 import { generateEmployeeCardPdf, withPdfBrowser } from "@/lib/pdf-generator";
 import { savePrivateFile } from "@/lib/storage";
 
+export const maxDuration = 60;
+
 export async function POST(
   req: Request,
   context: { params: Promise<{ batchId: string }> }

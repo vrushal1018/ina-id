@@ -3,7 +3,7 @@ import { chromium, type Browser } from "playwright-core";
 import { env } from "@/lib/env";
 import { renderIdCardHtml, type CardEmployeeData } from "@/lib/card-template";
 
-function findBrowserExecutable(): string | undefined {
+function findLocalBrowserExecutable(): string | undefined {
   if (env.CHROME_EXECUTABLE_PATH && fs.existsSync(env.CHROME_EXECUTABLE_PATH)) {
     return env.CHROME_EXECUTABLE_PATH;
   }
@@ -27,11 +27,31 @@ function findBrowserExecutable(): string | undefined {
 }
 
 export async function launchPdfBrowser(): Promise<Browser> {
-  const executablePath = findBrowserExecutable();
+  const localExecutable = findLocalBrowserExecutable();
+  if (localExecutable) {
+    return chromium.launch({
+      executablePath: localExecutable,
+      headless: true,
+      args: [
+        "--no-sandbox",
+        "--disable-setuid-sandbox",
+        "--disable-dev-shm-usage",
+      ],
+    });
+  }
+
+  // Serverless fallback (e.g. Vercel) using @sparticuz/chromium
+  const sparticuz = (await import("@sparticuz/chromium")).default;
+  const executablePath = await sparticuz.executablePath();
   return chromium.launch({
     executablePath,
     headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+    args: [
+      ...sparticuz.args,
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-dev-shm-usage",
+    ],
   });
 }
 
