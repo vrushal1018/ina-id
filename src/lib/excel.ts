@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 import JSZip from "jszip";
 import { z } from "zod";
 import type { ValidationErrorItem } from "@/lib/db";
+import { convertEmfToPng } from "@/lib/emf";
 
 export const STANDARD_HEADERS = [
   "BRANCH",
@@ -251,6 +252,18 @@ export interface EmbeddedImage {
   ext: string;
 }
 
+function normalizeEmbeddedImage(buf: Buffer, extRaw: string): EmbeddedImage {
+  const cleanExt = extRaw.toLowerCase();
+  let ext = cleanExt === "jpeg" ? ".jpg" : cleanExt.startsWith(".") ? cleanExt : `.${cleanExt}`;
+  if (ext === ".emf") {
+    const png = convertEmfToPng(buf);
+    if (png) {
+      return { buffer: png, ext: ".png" };
+    }
+  }
+  return { buffer: buf, ext };
+}
+
 export interface ParsedEmployeeRow {
   rowNumber: number;
   employee_id: string;
@@ -364,11 +377,10 @@ export async function parseAndValidateExcel(
       if (!media || !media.buffer) continue;
 
       const extRaw = (media.extension || "png").toLowerCase();
-      const ext = extRaw === "jpeg" ? ".jpg" : `.${extRaw}`;
-      embeddedByRow.set(targetRow, {
-        buffer: Buffer.from(media.buffer),
-        ext,
-      });
+      embeddedByRow.set(
+        targetRow,
+        normalizeEmbeddedImage(Buffer.from(media.buffer), extRaw)
+      );
     } catch {
       // Skip unreadable embedded image
     }
@@ -583,7 +595,7 @@ async function extractEmbeddedImagesFromXlsxZip(
 
         const imgBuf = await mediaFile.async("nodebuffer");
         const ext = path.posix.extname(mediaPath).toLowerCase() || ".png";
-        result.set(targetRow, { buffer: imgBuf, ext });
+        result.set(targetRow, normalizeEmbeddedImage(imgBuf, ext));
       }
     }
 
