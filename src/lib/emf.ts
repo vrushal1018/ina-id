@@ -53,8 +53,8 @@ function trimScannerMargins(
   let left = 0;
   let right = width - 1;
 
-  const maxTrimY = Math.floor(height * 0.25);
-  const maxTrimX = Math.floor(width * 0.25);
+  const maxTrimY = Math.floor(height * 0.12);
+  const maxTrimX = Math.floor(width * 0.12);
 
   while (top < maxTrimY && isMarginRow(top)) top++;
   while (bottom > height - 1 - maxTrimY && bottom > top + 20 && isMarginRow(bottom))
@@ -131,13 +131,12 @@ function centerSubjectHorizontally(
   const mid = width / 2;
   const shift = cx - mid;
 
-  // Only re-center if off-center by at least 3% of width
-  if (Math.abs(shift) < width * 0.03) {
+  // Only re-center gently if significantly off-center, without over-cropping the subject
+  if (Math.abs(shift) < width * 0.06) {
     return { width, height, rgba };
   }
 
-  // Trim excess from the opposite side so cx moves toward the center
-  const maxTrim = Math.floor(width * 0.16);
+  const maxTrim = Math.floor(width * 0.08);
   const trimAmount = Math.min(Math.round(Math.abs(shift) * 1.4), maxTrim);
   const left = shift > 0 ? trimAmount : 0;
   const right = shift < 0 ? width - 1 - trimAmount : width - 1;
