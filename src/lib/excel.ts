@@ -1,4 +1,6 @@
+import path from "node:path";
 import ExcelJS from "exceljs";
+import JSZip from "jszip";
 import { z } from "zod";
 import type { ValidationErrorItem } from "@/lib/db";
 
@@ -338,28 +340,45 @@ export async function parseAndValidateExcel(
     };
   }
 
-  // Extract embedded images anchored to rows
+  // 1. Extract embedded images via ExcelJS
   const embeddedByRow = new Map<number, EmbeddedImage>();
   for (const img of sheet.getImages()) {
     try {
       const range = img.range as unknown as {
-        tl: { nativeRow?: number; row?: number };
+        tl?: { nativeRow?: number; row?: number };
+        br?: { nativeRow?: number; row?: number };
       };
-      const zeroBasedRow = range?.tl?.nativeRow ?? range?.tl?.row;
-      if (typeof zeroBasedRow !== "number") continue;
-      const rowNumber = Math.floor(zeroBasedRow) + 1;
+      const tlRow = range?.tl?.row ?? range?.tl?.nativeRow;
+      if (typeof tlRow !== "number") continue;
+      const brRow = range?.br?.row ?? range?.br?.nativeRow;
+      const targetRow =
+        typeof brRow === "number" && brRow > tlRow
+          ? Math.floor((tlRow + brRow) / 2) + 1
+          : Math.floor(tlRow) + 1;
 
-      const media = workbook.getImage(Number(img.imageId));
+      const media =
+        workbook.getImage(Number(img.imageId)) ||
+        (workbook as unknown as { media?: Record<string, { buffer?: Uint8Array; extension?: string }> }).media?.[
+          String(img.imageId)
+        ];
       if (!media || !media.buffer) continue;
 
       const extRaw = (media.extension || "png").toLowerCase();
       const ext = extRaw === "jpeg" ? ".jpg" : `.${extRaw}`;
-      embeddedByRow.set(rowNumber, {
+      embeddedByRow.set(targetRow, {
         buffer: Buffer.from(media.buffer),
         ext,
       });
     } catch {
       // Skip unreadable embedded image
+    }
+  }
+
+  // 2. Fallback: Direct OOXML ZIP inspection for drawings & Excel 365 Place-in-Cell images
+  if (embeddedByRow.size === 0) {
+    const zipImages = await extractEmbeddedImagesFromXlsxZip(buffer);
+    for (const [rowNum, imgData] of zipImages.entries()) {
+      embeddedByRow.set(rowNum, imgData);
     }
   }
 
@@ -488,4 +507,138 @@ export async function parseAndValidateExcel(
   });
 
   return { rows: parsedRows };
+}
+
+function resolveZipTarget(baseFile: string, target: string): string {
+  const cleanTarget = target.replace(/^\/+/, "");
+  if (cleanTarget.startsWith("xl/")) return cleanTarget;
+  const baseDir = path.posix.dirname(baseFile);
+  return path.posix.normalize(path.posix.join(baseDir, cleanTarget));
+}
+
+function parseRelationships(xml: string): Map<string, string> {
+  const rels = new Map<string, string>();
+  const relRegex = /<Relationship\b[^>]*>/gi;
+  for (const match of xml.match(relRegex) || []) {
+    const idMatch = match.match(/Id="([^"]+)"/i);
+    const targetMatch = match.match(/Target="([^"]+)"/i);
+    if (idMatch && targetMatch) {
+      rels.set(idMatch[1], targetMatch[1]);
+    }
+  }
+  return rels;
+}
+
+async function extractEmbeddedImagesFromXlsxZip(
+  buffer: Buffer
+): Promise<Map<number, EmbeddedImage>> {
+  const result = new Map<number, EmbeddedImage>();
+  try {
+    const zip = await JSZip.loadAsync(buffer);
+
+    // Strategy A: Classic OOXML drawings (xl/drawings/drawing*.xml)
+    const drawingFiles = Object.keys(zip.files).filter((f) =>
+      /^xl\/drawings\/drawing\d*\.xml$/i.test(f)
+    );
+
+    for (const drawingPath of drawingFiles) {
+      const drawingXml = await zip.file(drawingPath)?.async("text");
+      if (!drawingXml) continue;
+
+      const relsPath = drawingPath.replace(
+        /^xl\/drawings\/([^/]+)$/,
+        "xl/drawings/_rels/$1.rels"
+      );
+      const relsXml = await zip.file(relsPath)?.async("text");
+      if (!relsXml) continue;
+      const rels = parseRelationships(relsXml);
+
+      const anchorRegex =
+        /<(?:xdr:)?(?:twoCellAnchor|oneCellAnchor)\b[\s\S]*?<\/(?:xdr:)?(?:twoCellAnchor|oneCellAnchor)>/gi;
+      for (const anchor of drawingXml.match(anchorRegex) || []) {
+        const fromRowMatch = anchor.match(
+          /<(?:xdr:)?from>[\s\S]*?<(?:xdr:)?row>(\d+)<\/(?:xdr:)?row>/i
+        );
+        if (!fromRowMatch) continue;
+        const fromRow = Number(fromRowMatch[1]);
+
+        const toRowMatch = anchor.match(
+          /<(?:xdr:)?to>[\s\S]*?<(?:xdr:)?row>(\d+)<\/(?:xdr:)?row>/i
+        );
+        const toRow = toRowMatch ? Number(toRowMatch[1]) : fromRow;
+        const targetRow =
+          toRow > fromRow
+            ? Math.floor((fromRow + toRow) / 2) + 1
+            : fromRow + 1;
+
+        const embedMatch = anchor.match(/r:embed="([^"]+)"/i);
+        if (!embedMatch) continue;
+
+        const relTarget = rels.get(embedMatch[1]);
+        if (!relTarget) continue;
+
+        const mediaPath = resolveZipTarget(drawingPath, relTarget);
+        const mediaFile = zip.file(mediaPath);
+        if (!mediaFile) continue;
+
+        const imgBuf = await mediaFile.async("nodebuffer");
+        const ext = path.posix.extname(mediaPath).toLowerCase() || ".png";
+        result.set(targetRow, { buffer: imgBuf, ext });
+      }
+    }
+
+    if (result.size > 0) return result;
+
+    // Strategy B: Excel 365 "Place in Cell" images (xl/richData + vm="..." in sheet)
+    const richValXml = await zip
+      .file("xl/richData/rdrichvalue.xml")
+      ?.async("text");
+    const richRelXml = await zip
+      .file("xl/richData/richValueRel.xml")
+      ?.async("text");
+    const richRelsXml = await zip
+      .file("xl/richData/_rels/richValueRel.xml.rels")
+      ?.async("text");
+    const sheetXml = await zip.file("xl/worksheets/sheet1.xml")?.async("text");
+
+    if (richValXml && richRelXml && richRelsXml && sheetXml) {
+      const richRels = parseRelationships(richRelsXml);
+      const relIdOrder: string[] = [];
+      for (const m of richRelXml.matchAll(/<rel\b[^>]*r:id="([^"]+)"/gi)) {
+        relIdOrder.push(m[1]);
+      }
+
+      const rvToRelIdx: number[] = [];
+      for (const rv of richValXml.matchAll(/<rv\b[\s\S]*?<\/rv>/gi)) {
+        const firstVal = rv[0].match(/<v>(\d+)<\/v>/i);
+        rvToRelIdx.push(firstVal ? Number(firstVal[1]) : -1);
+      }
+
+      for (const cellMatch of sheetXml.matchAll(
+        /<c\b[^>]*r="[A-Z]+(\d+)"[^>]*\bvm="(\d+)"[^>]*>/gi
+      )) {
+        const rowNumber = Number(cellMatch[1]);
+        const vmIdx = Number(cellMatch[2]) - 1; // 1-based vm
+        const relIdx = rvToRelIdx[vmIdx];
+        if (relIdx === undefined || relIdx < 0) continue;
+        const rId = relIdOrder[relIdx];
+        const relTarget = rId ? richRels.get(rId) : undefined;
+        if (!relTarget) continue;
+
+        const mediaPath = resolveZipTarget(
+          "xl/richData/richValueRel.xml",
+          relTarget
+        );
+        const mediaFile = zip.file(mediaPath);
+        if (!mediaFile) continue;
+
+        const imgBuf = await mediaFile.async("nodebuffer");
+        const ext = path.posix.extname(mediaPath).toLowerCase() || ".png";
+        result.set(rowNumber, { buffer: imgBuf, ext });
+      }
+    }
+  } catch {
+    // Ignore zip fallback errors
+  }
+  return result;
 }
