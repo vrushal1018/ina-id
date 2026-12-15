@@ -1,0 +1,406 @@
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import bcrypt from "bcryptjs";
+import { env } from "@/lib/env";
+
+export type BatchStatus =
+  | "uploaded"
+  | "validating"
+  | "ready"
+  | "processing"
+  | "completed"
+  | "failed";
+
+export type GenerationStatus =
+  | "pending"
+  | "valid"
+  | "invalid"
+  | "processing"
+  | "completed"
+  | "failed";
+
+export interface UserRecord {
+  id: string;
+  name: string;
+  email: string;
+  password_hash: string;
+  role: string;
+  created_at: string;
+}
+
+export interface BatchRecord {
+  id: string;
+  batch_name: string;
+  uploaded_by: string;
+  uploaded_by_name?: string;
+  source_file_name: string;
+  total_records: number;
+  valid_records: number;
+  failed_records: number;
+  generated_records: number;
+  status: BatchStatus;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface ValidationErrorItem {
+  field: string;
+  message: string;
+}
+
+export interface EmployeeRecord {
+  id: string;
+  batch_id: string;
+  row_number: number;
+  employee_id: string;
+  name: string;
+  dob: string;
+  gender: string;
+  doj: string;
+  designation: string;
+  uid: string;
+  emergency_contact: string;
+  blood_group: string;
+  photo_filename: string;
+  photo_storage_key: string | null;
+  pdf_storage_key: string | null;
+  generation_status: GenerationStatus;
+  generation_error: string | null;
+  validation_errors: ValidationErrorItem[];
+  created_at: string;
+  updated_at: string;
+}
+
+let dbInstance: DatabaseSync | null = null;
+
+export function getDb(): DatabaseSync {
+  if (dbInstance) return dbInstance;
+
+  fs.mkdirSync(env.DATA_DIR, { recursive: true });
+  const dbPath = path.join(env.DATA_DIR, "ina-id.db");
+  const db = new DatabaseSync(dbPath);
+  db.exec("PRAGMA journal_mode = WAL;");
+  db.exec("PRAGMA foreign_keys = ON;");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'admin',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS batches (
+      id TEXT PRIMARY KEY,
+      batch_name TEXT NOT NULL,
+      uploaded_by TEXT NOT NULL,
+      source_file_name TEXT NOT NULL,
+      total_records INTEGER NOT NULL DEFAULT 0,
+      valid_records INTEGER NOT NULL DEFAULT 0,
+      failed_records INTEGER NOT NULL DEFAULT 0,
+      generated_records INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'uploaded',
+      created_at TEXT NOT NULL,
+      completed_at TEXT,
+      FOREIGN KEY (uploaded_by) REFERENCES users(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS employees (
+      id TEXT PRIMARY KEY,
+      batch_id TEXT NOT NULL,
+      row_number INTEGER NOT NULL,
+      employee_id TEXT NOT NULL DEFAULT '',
+      name TEXT NOT NULL DEFAULT '',
+      dob TEXT NOT NULL DEFAULT '',
+      gender TEXT NOT NULL DEFAULT '',
+      doj TEXT NOT NULL DEFAULT '',
+      designation TEXT NOT NULL DEFAULT '',
+      uid TEXT NOT NULL DEFAULT '',
+      emergency_contact TEXT NOT NULL DEFAULT '',
+      blood_group TEXT NOT NULL DEFAULT '',
+      photo_filename TEXT NOT NULL DEFAULT '',
+      photo_storage_key TEXT,
+      pdf_storage_key TEXT,
+      generation_status TEXT NOT NULL DEFAULT 'pending',
+      generation_error TEXT,
+      validation_errors TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_employees_batch ON employees(batch_id);
+    CREATE INDEX IF NOT EXISTS idx_employees_batch_empid ON employees(batch_id, employee_id);
+  `);
+
+  // Seed default admin user if users table is empty
+  const countRow = db.prepare("SELECT COUNT(*) as cnt FROM users").get() as {
+    cnt: number;
+  };
+  if (countRow.cnt === 0) {
+    const hash = bcrypt.hashSync(env.DEFAULT_ADMIN_PASSWORD, 10);
+    db.prepare(
+      `INSERT INTO users (id, name, email, password_hash, role, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).run(
+      crypto.randomUUID(),
+      "Ina TechFM Admin",
+      env.DEFAULT_ADMIN_EMAIL.toLowerCase(),
+      hash,
+      "admin",
+      new Date().toISOString()
+    );
+  }
+
+  dbInstance = db;
+  return db;
+}
+
+function toPlainRow<T>(row: unknown): T | undefined {
+  if (!row || typeof row !== "object") return undefined;
+  return { ...(row as Record<string, unknown>) } as T;
+}
+
+export function findUserByEmail(email: string): UserRecord | undefined {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT * FROM users WHERE LOWER(email) = LOWER(?)")
+    .get(email.trim());
+  return toPlainRow<UserRecord>(row);
+}
+
+export function findUserById(id: string): UserRecord | undefined {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM users WHERE id = ?").get(id);
+  return toPlainRow<UserRecord>(row);
+}
+
+export function createBatch(params: {
+  id: string;
+  batchName: string;
+  uploadedBy: string;
+  sourceFileName: string;
+  totalRecords: number;
+  validRecords: number;
+  failedRecords: number;
+  status: BatchStatus;
+}): BatchRecord {
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO batches (id, batch_name, uploaded_by, source_file_name, total_records, valid_records, failed_records, generated_records, status, created_at, completed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL)`
+  ).run(
+    params.id,
+    params.batchName,
+    params.uploadedBy,
+    params.sourceFileName,
+    params.totalRecords,
+    params.validRecords,
+    params.failedRecords,
+    params.status,
+    now
+  );
+  return getBatchById(params.id)!;
+}
+
+export function getBatchById(batchId: string): BatchRecord | undefined {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT b.*, u.name as uploaded_by_name
+       FROM batches b
+       LEFT JOIN users u ON u.id = b.uploaded_by
+       WHERE b.id = ?`
+    )
+    .get(batchId);
+  return toPlainRow<BatchRecord>(row);
+}
+
+export function listBatches(): BatchRecord[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT b.*, u.name as uploaded_by_name
+       FROM batches b
+       LEFT JOIN users u ON u.id = b.uploaded_by
+       ORDER BY b.created_at DESC`
+    )
+    .all();
+  return rows.map((row) => toPlainRow<BatchRecord>(row)!);
+}
+
+export function updateBatchStatus(
+  batchId: string,
+  updates: Partial<{
+    total_records: number;
+    valid_records: number;
+    failed_records: number;
+    generated_records: number;
+    status: BatchStatus;
+    completed_at: string | null;
+  }>
+): void {
+  const db = getDb();
+  const fields: string[] = [];
+  const values: (string | number | null)[] = [];
+
+  for (const [key, val] of Object.entries(updates)) {
+    if (val !== undefined) {
+      fields.push(`${key} = ?`);
+      values.push(val);
+    }
+  }
+  if (fields.length === 0) return;
+
+  values.push(batchId);
+  db.prepare(`UPDATE batches SET ${fields.join(", ")} WHERE id = ?`).run(
+    ...values
+  );
+}
+
+export function deleteBatchById(batchId: string): void {
+  const db = getDb();
+  db.prepare("DELETE FROM batches WHERE id = ?").run(batchId);
+}
+
+function mapEmployeeRow(row: Record<string, unknown>): EmployeeRecord {
+  let parsedErrors: ValidationErrorItem[] = [];
+  try {
+    parsedErrors = JSON.parse((row.validation_errors as string) || "[]");
+  } catch {
+    parsedErrors = [];
+  }
+  return {
+    id: row.id as string,
+    batch_id: row.batch_id as string,
+    row_number: row.row_number as number,
+    employee_id: row.employee_id as string,
+    name: row.name as string,
+    dob: row.dob as string,
+    gender: row.gender as string,
+    doj: row.doj as string,
+    designation: row.designation as string,
+    uid: row.uid as string,
+    emergency_contact: row.emergency_contact as string,
+    blood_group: row.blood_group as string,
+    photo_filename: row.photo_filename as string,
+    photo_storage_key: (row.photo_storage_key as string | null) ?? null,
+    pdf_storage_key: (row.pdf_storage_key as string | null) ?? null,
+    generation_status: row.generation_status as GenerationStatus,
+    generation_error: (row.generation_error as string | null) ?? null,
+    validation_errors: parsedErrors,
+    created_at: row.created_at as string,
+    updated_at: row.updated_at as string,
+  };
+}
+
+export function insertEmployees(
+  employees: Omit<EmployeeRecord, "created_at" | "updated_at">[]
+): void {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const stmt = db.prepare(`
+    INSERT INTO employees (
+      id, batch_id, row_number, employee_id, name, dob, gender, doj,
+      designation, uid, emergency_contact, blood_group, photo_filename,
+      photo_storage_key, pdf_storage_key, generation_status, generation_error,
+      validation_errors, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  db.exec("BEGIN");
+  try {
+    for (const emp of employees) {
+      stmt.run(
+        emp.id,
+        emp.batch_id,
+        emp.row_number,
+        emp.employee_id,
+        emp.name,
+        emp.dob,
+        emp.gender,
+        emp.doj,
+        emp.designation,
+        emp.uid,
+        emp.emergency_contact,
+        emp.blood_group,
+        emp.photo_filename,
+        emp.photo_storage_key,
+        emp.pdf_storage_key,
+        emp.generation_status,
+        emp.generation_error,
+        JSON.stringify(emp.validation_errors),
+        now,
+        now
+      );
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+export function getEmployeesByBatch(batchId: string): EmployeeRecord[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      "SELECT * FROM employees WHERE batch_id = ? ORDER BY row_number ASC"
+    )
+    .all(batchId) as Record<string, unknown>[];
+  return rows.map(mapEmployeeRow);
+}
+
+export function getEmployeeById(id: string): EmployeeRecord | undefined {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM employees WHERE id = ?").get(id) as
+    | Record<string, unknown>
+    | undefined;
+  return row ? mapEmployeeRow(row) : undefined;
+}
+
+export function updateEmployee(
+  id: string,
+  updates: Partial<{
+    photo_storage_key: string | null;
+    pdf_storage_key: string | null;
+    generation_status: GenerationStatus;
+    generation_error: string | null;
+    validation_errors: ValidationErrorItem[];
+  }>
+): void {
+  const db = getDb();
+  const fields: string[] = ["updated_at = ?"];
+  const values: (string | null)[] = [new Date().toISOString()];
+
+  if (updates.photo_storage_key !== undefined) {
+    fields.push("photo_storage_key = ?");
+    values.push(updates.photo_storage_key);
+  }
+  if (updates.pdf_storage_key !== undefined) {
+    fields.push("pdf_storage_key = ?");
+    values.push(updates.pdf_storage_key);
+  }
+  if (updates.generation_status !== undefined) {
+    fields.push("generation_status = ?");
+    values.push(updates.generation_status);
+  }
+  if (updates.generation_error !== undefined) {
+    fields.push("generation_error = ?");
+    values.push(updates.generation_error);
+  }
+  if (updates.validation_errors !== undefined) {
+    fields.push("validation_errors = ?");
+    values.push(JSON.stringify(updates.validation_errors));
+  }
+
+  values.push(id);
+  db.prepare(`UPDATE employees SET ${fields.join(", ")} WHERE id = ?`).run(
+    ...values
+  );
+}

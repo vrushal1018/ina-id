@@ -1,0 +1,800 @@
+"use client";
+
+import { useState, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
+import {
+  FileSpreadsheet,
+  Upload,
+  Download,
+  Eye,
+  FileText,
+  Archive,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
+  Loader2,
+  Trash2,
+  LogOut,
+  RefreshCw,
+  Image as ImageIcon,
+  X,
+  ShieldCheck,
+} from "lucide-react";
+
+interface UserInfo {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
+interface BatchItem {
+  id: string;
+  batch_name: string;
+  uploaded_by: string;
+  uploaded_by_name?: string;
+  source_file_name: string;
+  total_records: number;
+  valid_records: number;
+  failed_records: number;
+  generated_records: number;
+  status: string;
+  created_at: string;
+  completed_at: string | null;
+}
+
+interface ValidationErrorItem {
+  field: string;
+  message: string;
+}
+
+interface EmployeeItem {
+  id: string;
+  batch_id: string;
+  row_number: number;
+  employee_id: string;
+  name: string;
+  dob: string;
+  gender: string;
+  doj: string;
+  designation: string;
+  uid: string;
+  emergency_contact: string;
+  blood_group: string;
+  photo_filename: string;
+  photo_storage_key: string | null;
+  pdf_storage_key: string | null;
+  generation_status: string;
+  generation_error: string | null;
+  validation_errors: ValidationErrorItem[];
+}
+
+export default function DashboardClient({
+  user,
+  initialBatches,
+}: {
+  user: UserInfo;
+  initialBatches: BatchItem[];
+}) {
+  const router = useRouter();
+  const [batches, setBatches] = useState<BatchItem[]>(initialBatches);
+  const [selectedBatchId, setSelectedBatchId] = useState<string | null>(
+    initialBatches[0]?.id ?? null
+  );
+  const [activeBatch, setActiveBatch] = useState<BatchItem | null>(
+    initialBatches[0] ?? null
+  );
+  const [employees, setEmployees] = useState<EmployeeItem[]>([]);
+  const [loadingBatch, setLoadingBatch] = useState(false);
+
+  // Upload state
+  const [batchName, setBatchName] = useState("");
+  const [excelFile, setExcelFile] = useState<File | null>(null);
+  const [photosFile, setPhotosFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [uploadSuccess, setUploadSuccess] = useState("");
+
+  // Generation & filter state
+  const [generating, setGenerating] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [filterTab, setFilterTab] = useState<"all" | "valid" | "errors">("all");
+  const [previewEmployee, setPreviewEmployee] = useState<EmployeeItem | null>(
+    null
+  );
+
+  const fetchBatchDetails = useCallback(async (batchId: string) => {
+    setLoadingBatch(true);
+    setActionError("");
+    try {
+      const res = await fetch(`/api/batches/${batchId}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setActiveBatch(data.batch);
+      setEmployees(data.employees || []);
+      setBatches((prev) =>
+        prev.map((b) => (b.id === data.batch.id ? data.batch : b))
+      );
+    } finally {
+      setLoadingBatch(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedBatchId) {
+      fetchBatchDetails(selectedBatchId);
+    } else {
+      setActiveBatch(null);
+      setEmployees([]);
+    }
+  }, [selectedBatchId, fetchBatchDetails]);
+
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/login");
+    router.refresh();
+  }
+
+  async function handleUpload(e: React.FormEvent) {
+    e.preventDefault();
+    if (!excelFile) {
+      setUploadError("Please select an Excel (.xlsx) file.");
+      return;
+    }
+
+    setUploading(true);
+    setUploadError("");
+    setUploadSuccess("");
+
+    try {
+      const formData = new FormData();
+      formData.append("excel", excelFile);
+      if (photosFile) formData.append("photos", photosFile);
+      if (batchName.trim()) formData.append("batchName", batchName.trim());
+
+      const res = await fetch("/api/batches", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setUploadError(data.error || "Upload failed");
+        return;
+      }
+
+      setBatches((prev) => [data.batch, ...prev]);
+      setSelectedBatchId(data.batch.id);
+      setBatchName("");
+      setExcelFile(null);
+      setPhotosFile(null);
+      setUploadSuccess(
+        `Batch "${data.batch.batch_name}" uploaded: ${data.summary.valid} valid, ${data.summary.invalid} with errors.`
+      );
+      setFilterTab(data.summary.invalid > 0 ? "errors" : "all");
+    } catch {
+      setUploadError("Network error while uploading batch.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleGenerate(options?: { retryOnly?: boolean; force?: boolean }) {
+    if (!activeBatch) return;
+    setGenerating(true);
+    setActionError("");
+    try {
+      const res = await fetch(`/api/batches/${activeBatch.id}/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(options || {}),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "PDF generation failed.");
+        return;
+      }
+      setActiveBatch(data.batch);
+      setEmployees(data.employees || []);
+      setBatches((prev) =>
+        prev.map((b) => (b.id === data.batch.id ? data.batch : b))
+      );
+    } catch {
+      setActionError("Network error while generating PDFs.");
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function handleDeleteBatch(batchId: string) {
+    if (!confirm("Delete this batch and all its private photos and PDFs?")) {
+      return;
+    }
+    const res = await fetch(`/api/batches/${batchId}`, { method: "DELETE" });
+    if (res.ok) {
+      const remaining = batches.filter((b) => b.id !== batchId);
+      setBatches(remaining);
+      if (selectedBatchId === batchId) {
+        setSelectedBatchId(remaining[0]?.id ?? null);
+      }
+    }
+  }
+
+  const filteredEmployees = employees.filter((emp) => {
+    if (filterTab === "valid") return emp.validation_errors.length === 0;
+    if (filterTab === "errors")
+      return (
+        emp.validation_errors.length > 0 || emp.generation_status === "failed"
+      );
+    return true;
+  });
+
+  const hasGenerationFailures = employees.some(
+    (e) => e.generation_status === "failed"
+  );
+  const hasAnyErrors = employees.some(
+    (e) => e.validation_errors.length > 0 || e.generation_status === "failed"
+  );
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50">
+      {/* Top Bar */}
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-[#0089C7] flex items-center justify-center text-white shadow-sm">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold text-slate-900 leading-tight">
+                Ina TechFM
+              </h1>
+              <p className="text-xs text-slate-500">
+                Bulk ID Card Generation System
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <a
+              href="/api/templates/excel"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 transition"
+            >
+              <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+              Download Excel Template
+            </a>
+
+            <div className="hidden sm:flex items-center gap-2 pl-3 border-l border-slate-200 text-xs text-slate-600">
+              <span className="font-medium text-slate-800">{user.name}</span>
+              <span className="rounded bg-sky-50 text-[#0089C7] px-1.5 py-0.5 font-medium uppercase text-[10px]">
+                {user.role}
+              </span>
+            </div>
+
+            <button
+              onClick={handleLogout}
+              title="Sign Out"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600 transition cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sign Out</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left Column: Upload & Batch History */}
+        <div className="lg:col-span-4 space-y-6">
+          {/* Upload New Batch */}
+          <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Upload className="h-4 w-4 text-[#0089C7]" />
+              Upload New Employee Batch
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Upload the filled <code>Employees</code> Excel sheet and a ZIP of
+              employee photos named by <code>employee_id</code> or{" "}
+              <code>photo_filename</code>.
+            </p>
+
+            <form onSubmit={handleUpload} className="mt-4 space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Batch Name (optional)
+                </label>
+                <input
+                  type="text"
+                  value={batchName}
+                  onChange={(e) => setBatchName(e.target.value)}
+                  placeholder="e.g. Mumbai December Onboarding"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0089C7] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Excel Workbook (.xlsx) *
+                </label>
+                <input
+                  type="file"
+                  accept=".xlsx"
+                  required
+                  onChange={(e) => setExcelFile(e.target.files?.[0] ?? null)}
+                  className="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-sky-50 file:text-[#0089C7] hover:file:bg-sky-100 cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Employee Photos Package (.zip)
+                </label>
+                <input
+                  type="file"
+                  accept=".zip"
+                  onChange={(e) => setPhotosFile(e.target.files?.[0] ?? null)}
+                  className="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer"
+                />
+              </div>
+
+              {uploadError && (
+                <div className="rounded-lg bg-red-50 border border-red-200 p-2.5 text-xs text-red-700 flex items-start gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{uploadError}</span>
+                </div>
+              )}
+
+              {uploadSuccess && (
+                <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5 text-xs text-emerald-700 flex items-start gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{uploadSuccess}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={uploading}
+                className="w-full flex items-center justify-center gap-2 rounded-lg bg-[#0089C7] hover:bg-[#0074aa] disabled:opacity-60 text-white font-semibold py-2 text-xs transition cursor-pointer"
+              >
+                {uploading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Validating & Uploading...
+                  </>
+                ) : (
+                  <>
+                    <Upload className="h-4 w-4" />
+                    Upload & Validate Batch
+                  </>
+                )}
+              </button>
+            </form>
+          </section>
+
+          {/* Batch History */}
+          <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900">
+                Batch History ({batches.length})
+              </h2>
+            </div>
+
+            {batches.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500">
+                No batches uploaded yet. Download the Excel template above to
+                get started.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
+                {batches.map((b) => {
+                  const isSelected = b.id === selectedBatchId;
+                  return (
+                    <div
+                      key={b.id}
+                      onClick={() => setSelectedBatchId(b.id)}
+                      className={`px-4 py-3 cursor-pointer transition flex items-start justify-between gap-2 ${
+                        isSelected
+                          ? "bg-sky-50/80 border-l-4 border-l-[#0089C7]"
+                          : "hover:bg-slate-50"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-900 truncate">
+                          {b.batch_name}
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          {b.valid_records}/{b.total_records} valid •{" "}
+                          {b.generated_records} PDFs
+                        </p>
+                        <p className="text-[10px] text-slate-400 mt-0.5">
+                          {new Date(b.created_at).toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <StatusBadge status={b.status} />
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteBatch(b.id);
+                          }}
+                          title="Delete Batch"
+                          className="p-1 text-slate-400 hover:text-red-600 rounded transition cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Right Column: Active Batch Details */}
+        <div className="lg:col-span-8 space-y-5">
+          {!activeBatch ? (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-12 text-center">
+              <FileText className="h-10 w-10 text-slate-300 mx-auto mb-3" />
+              <h3 className="text-sm font-semibold text-slate-800">
+                No Batch Selected
+              </h3>
+              <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                Upload a new Excel workbook and photo ZIP on the left, or select
+                an existing batch from Batch History to inspect validation
+                results and generate ID cards.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Batch Header & Summary */}
+              <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <div className="flex items-center gap-2.5">
+                      <h2 className="text-base font-bold text-slate-900">
+                        {activeBatch.batch_name}
+                      </h2>
+                      <StatusBadge status={activeBatch.status} />
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Source: {activeBatch.source_file_name} • Uploaded by{" "}
+                      {activeBatch.uploaded_by_name || "Admin"} on{" "}
+                      {new Date(activeBatch.created_at).toLocaleString()}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeBatch.valid_records > 0 &&
+                      activeBatch.status !== "completed" && (
+                        <button
+                          onClick={() => handleGenerate()}
+                          disabled={generating}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0089C7] hover:bg-[#0074aa] disabled:opacity-60 text-white px-3.5 py-2 text-xs font-semibold transition cursor-pointer"
+                        >
+                          {generating ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <FileText className="h-3.5 w-3.5" />
+                          )}
+                          {generating
+                            ? "Generating PDFs..."
+                            : "Generate All PDFs"}
+                        </button>
+                      )}
+
+                    {hasGenerationFailures && (
+                      <button
+                        onClick={() => handleGenerate({ retryOnly: true })}
+                        disabled={generating}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white px-3.5 py-2 text-xs font-semibold transition cursor-pointer"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Retry Failed
+                      </button>
+                    )}
+
+                    {activeBatch.generated_records > 0 && (
+                      <a
+                        href={`/api/batches/${activeBatch.id}/download`}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-semibold transition"
+                      >
+                        <Archive className="h-3.5 w-3.5" />
+                        Download All ZIP ({activeBatch.generated_records})
+                      </a>
+                    )}
+
+                    {hasAnyErrors && (
+                      <a
+                        href={`/api/batches/${activeBatch.id}/errors?format=csv`}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 px-3 py-2 text-xs font-semibold transition"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Error Report (CSV)
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                {actionError && (
+                  <div className="mt-4 rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-700 flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span>{actionError}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
+                  <MetricCard
+                    label="Total Rows"
+                    value={activeBatch.total_records}
+                    tone="slate"
+                  />
+                  <MetricCard
+                    label="Valid Rows"
+                    value={activeBatch.valid_records}
+                    tone="sky"
+                  />
+                  <MetricCard
+                    label="Errors / Failed"
+                    value={activeBatch.failed_records}
+                    tone={activeBatch.failed_records > 0 ? "red" : "slate"}
+                  />
+                  <MetricCard
+                    label="Generated PDFs"
+                    value={activeBatch.generated_records}
+                    tone="emerald"
+                  />
+                </div>
+              </section>
+
+              {/* Employee Table */}
+              <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-1.5">
+                    {(
+                      [
+                        { key: "all", label: `All (${employees.length})` },
+                        {
+                          key: "valid",
+                          label: `Valid (${
+                            employees.filter(
+                              (e) => e.validation_errors.length === 0
+                            ).length
+                          })`,
+                        },
+                        {
+                          key: "errors",
+                          label: `Errors (${
+                            employees.filter(
+                              (e) =>
+                                e.validation_errors.length > 0 ||
+                                e.generation_status === "failed"
+                            ).length
+                          })`,
+                        },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.key}
+                        onClick={() => setFilterTab(tab.key)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                          filterTab === tab.key
+                            ? "bg-[#0089C7] text-white"
+                            : "text-slate-600 hover:bg-slate-100"
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {loadingBatch && (
+                    <span className="text-xs text-slate-400 flex items-center gap-1.5">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Loading records...
+                    </span>
+                  )}
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+                        <th className="py-2.5 px-4">Row</th>
+                        <th className="py-2.5 px-4">Emp. ID</th>
+                        <th className="py-2.5 px-4">Name & Designation</th>
+                        <th className="py-2.5 px-4">Photo</th>
+                        <th className="py-2.5 px-4">Status</th>
+                        <th className="py-2.5 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {filteredEmployees.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={6}
+                            className="py-8 text-center text-slate-400"
+                          >
+                            No records match this filter.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredEmployees.map((emp) => {
+                          const hasErr =
+                            emp.validation_errors.length > 0 ||
+                            emp.generation_status === "failed";
+                          return (
+                            <tr
+                              key={emp.id}
+                              className={
+                                hasErr ? "bg-red-50/40" : "hover:bg-slate-50/70"
+                              }
+                            >
+                              <td className="py-3 px-4 font-mono text-slate-500">
+                                {emp.row_number}
+                              </td>
+                              <td className="py-3 px-4 font-semibold text-slate-900">
+                                {emp.employee_id || "—"}
+                              </td>
+                              <td className="py-3 px-4">
+                                <div className="font-medium text-slate-900">
+                                  {emp.name || "—"}
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  {emp.designation || "—"} • Bld:{" "}
+                                  {emp.blood_group || "—"}
+                                </div>
+                                {emp.validation_errors.length > 0 && (
+                                  <ul className="mt-1.5 space-y-0.5 text-[11px] text-red-600">
+                                    {emp.validation_errors.map((err, idx) => (
+                                      <li key={idx}>
+                                        • <strong>{err.field}:</strong>{" "}
+                                        {err.message}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                                {emp.generation_error && (
+                                  <p className="mt-1 text-[11px] text-red-600">
+                                    • Generation error: {emp.generation_error}
+                                  </p>
+                                )}
+                              </td>
+                              <td className="py-3 px-4">
+                                {emp.photo_storage_key ? (
+                                  <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px] font-medium">
+                                    <ImageIcon className="h-3 w-3" />
+                                    Matched
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 text-red-700 bg-red-50 px-2 py-0.5 rounded text-[11px] font-medium">
+                                    <XCircle className="h-3 w-3" />
+                                    Missing
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3 px-4">
+                                <StatusBadge status={emp.generation_status} />
+                              </td>
+                              <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
+                                <button
+                                  onClick={() => setPreviewEmployee(emp)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition cursor-pointer"
+                                >
+                                  <Eye className="h-3 w-3" />
+                                  Preview
+                                </button>
+                                {emp.validation_errors.length === 0 && (
+                                  <a
+                                    href={`/api/employees/${emp.id}/pdf`}
+                                    className="inline-flex items-center gap-1 rounded-md bg-[#0089C7] hover:bg-[#0074aa] px-2.5 py-1 text-[11px] font-medium text-white transition"
+                                  >
+                                    <Download className="h-3 w-3" />
+                                    PDF
+                                  </a>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          )}
+        </div>
+      </main>
+
+      {/* Card Preview Modal */}
+      {previewEmployee && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  ID Card Preview — {previewEmployee.name} (
+                  {previewEmployee.employee_id})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  55mm × 85mm Print Layout (Front & Reverse)
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {previewEmployee.validation_errors.length === 0 && (
+                  <a
+                    href={`/api/employees/${previewEmployee.id}/pdf`}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0089C7] hover:bg-[#0074aa] text-white px-3 py-1.5 text-xs font-semibold transition"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Download PDF
+                  </a>
+                )}
+                <button
+                  onClick={() => setPreviewEmployee(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 bg-slate-200 overflow-auto p-2">
+              <iframe
+                src={`/api/employees/${previewEmployee.id}/preview`}
+                title="ID Card Preview"
+                className="w-full h-[460px] rounded-lg border-0 bg-transparent"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: number;
+  tone: "slate" | "sky" | "red" | "emerald";
+}) {
+  const styles = {
+    slate: "bg-slate-50 border-slate-200 text-slate-900",
+    sky: "bg-sky-50 border-sky-200 text-[#0089C7]",
+    red: "bg-red-50 border-red-200 text-red-700",
+    emerald: "bg-emerald-50 border-emerald-200 text-emerald-700",
+  }[tone];
+
+  return (
+    <div className={`rounded-lg border px-3.5 py-2.5 ${styles}`}>
+      <p className="text-[11px] font-medium opacity-80">{label}</p>
+      <p className="text-xl font-bold mt-0.5">{value}</p>
+    </div>
+  );
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const map: Record<string, string> = {
+    ready: "bg-sky-50 text-[#0089C7] border-sky-200",
+    valid: "bg-sky-50 text-[#0089C7] border-sky-200",
+    processing: "bg-amber-50 text-amber-700 border-amber-200",
+    completed: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    failed: "bg-red-50 text-red-700 border-red-200",
+    invalid: "bg-red-50 text-red-700 border-red-200",
+    uploaded: "bg-slate-100 text-slate-700 border-slate-200",
+    pending: "bg-slate-100 text-slate-700 border-slate-200",
+  };
+  const cls = map[status] || "bg-slate-100 text-slate-700 border-slate-200";
+  return (
+    <span
+      className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-semibold uppercase tracking-wide ${cls}`}
+    >
+      {status}
+    </span>
+  );
+}
