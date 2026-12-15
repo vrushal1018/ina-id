@@ -1,4 +1,5 @@
 import zlib from "node:zlib";
+import { replaceStudioBgWithWhiteRgba } from "@/lib/photo-bg";
 
 function crc32(buf: Buffer): number {
   let crc = 0xffffffff;
@@ -155,7 +156,7 @@ function encodeRgbaToPng(width: number, height: number, rgba: Buffer): Buffer {
   const trimmed = trimScannerMargins(width, height, rgba);
   width = trimmed.width;
   height = trimmed.height;
-  rgba = trimmed.rgba;
+  rgba = replaceStudioBgWithWhiteRgba(width, height, trimmed.rgba);
 
   const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 

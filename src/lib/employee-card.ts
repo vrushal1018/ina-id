@@ -2,6 +2,7 @@ import path from "node:path";
 import type { EmployeeRecord } from "@/lib/db";
 import { readPrivateFile } from "@/lib/storage";
 import { convertEmfToPng } from "@/lib/emf";
+import { convertImageToWhiteBgPng } from "@/lib/photo-bg";
 import type { CardEmployeeData } from "@/lib/card-template";
 
 function mimeFromExt(filePath: string): string {
@@ -19,10 +20,17 @@ export async function buildCardData(
     try {
       let buf = await readPrivateFile(employee.photo_storage_key);
       let mime = mimeFromExt(employee.photo_storage_key);
-      if (path.extname(employee.photo_storage_key).toLowerCase() === ".emf") {
+      const ext = path.extname(employee.photo_storage_key).toLowerCase();
+      if (ext === ".emf") {
         const png = convertEmfToPng(buf);
         if (png) {
           buf = png;
+          mime = "image/png";
+        }
+      } else {
+        const whiteBgPng = convertImageToWhiteBgPng(buf, mime);
+        if (whiteBgPng) {
+          buf = whiteBgPng;
           mime = "image/png";
         }
       }
