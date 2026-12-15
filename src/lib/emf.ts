@@ -63,9 +63,27 @@ function trimScannerMargins(
   while (right > width - 1 - maxTrimX && right > left + 20 && isMarginCol(right, top, bottom))
     right--;
 
-  const newW = right - left + 1;
-  const newH = bottom - top + 1;
-  if (newW < 30 || newH < 30 || (newW === width && newH === height)) {
+  let newW = right - left + 1;
+  let newH = bottom - top + 1;
+  if (newW < 30 || newH < 30) {
+    return { width, height, rgba };
+  }
+
+  // Apply a small inner safety inset (5% X, 4% Y) when trimmed to shave off tilted scanner frame lines
+  if (newW < width || newH < height) {
+    const insetX = Math.min(Math.floor(newW * 0.05), 8);
+    const insetY = Math.min(Math.floor(newH * 0.04), 8);
+    if (newW - insetX * 2 >= 40 && newH - insetY * 2 >= 40) {
+      left += insetX;
+      right -= insetX;
+      top += insetY;
+      bottom -= insetY;
+      newW = right - left + 1;
+      newH = bottom - top + 1;
+    }
+  }
+
+  if (newW === width && newH === height) {
     return { width, height, rgba };
   }
 
