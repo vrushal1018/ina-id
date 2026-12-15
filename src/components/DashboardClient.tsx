@@ -69,6 +69,20 @@ interface EmployeeItem {
   validation_errors: ValidationErrorItem[];
 }
 
+function formatTimestamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "Asia/Kolkata",
+  }).format(d);
+}
+
 export default function DashboardClient({
   user,
   initialBatches,
@@ -407,8 +421,8 @@ export default function DashboardClient({
                           {b.valid_records}/{b.total_records} valid •{" "}
                           {b.generated_records} PDFs
                         </p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                          {new Date(b.created_at).toLocaleString()}
+                        <p className="text-[10px] text-slate-400 mt-0.5" suppressHydrationWarning>
+                          {formatTimestamp(b.created_at)}
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -458,10 +472,10 @@ export default function DashboardClient({
                       </h2>
                       <StatusBadge status={activeBatch.status} />
                     </div>
-                    <p className="text-xs text-slate-500 mt-1">
+                    <p className="text-xs text-slate-500 mt-1" suppressHydrationWarning>
                       Source: {activeBatch.source_file_name} • Uploaded by{" "}
                       {activeBatch.uploaded_by_name || "Admin"} on{" "}
-                      {new Date(activeBatch.created_at).toLocaleString()}
+                      {formatTimestamp(activeBatch.created_at)}
                     </p>
                   </div>
 
