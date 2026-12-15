@@ -112,27 +112,41 @@ export async function POST(req: Request) {
 
     for (const row of rows) {
       const errors: ValidationErrorItem[] = [...row.errors];
-      const matchedPhoto = matchPhotoForEmployee(
-        photoMap,
-        row.photo_filename,
-        row.employee_id
+      const safeEmpId = (row.employee_id || `row_${row.rowNumber}`).replace(
+        /[^a-zA-Z0-9_-]/g,
+        "_"
       );
 
       let photoStorageKey: string | null = null;
-      if (!matchedPhoto) {
-        errors.push({
-          field: "photo_filename",
-          message: row.photo_filename
-            ? `Photo "${row.photo_filename}" was not found in the uploaded ZIP`
-            : `No photo found matching employee_id "${row.employee_id}" or photo_filename`,
-        });
+      let resolvedPhotoName = row.photo_filename;
+
+      if (row.embeddedPhoto) {
+        photoStorageKey = `batches/${batchId}/photos/${safeEmpId}${row.embeddedPhoto.ext}`;
+        await savePrivateFile(photoStorageKey, row.embeddedPhoto.buffer);
+        if (!resolvedPhotoName) {
+          resolvedPhotoName = `${safeEmpId}${row.embeddedPhoto.ext}`;
+        }
       } else {
-        const safeEmpId = (row.employee_id || `row_${row.rowNumber}`).replace(
-          /[^a-zA-Z0-9_-]/g,
-          "_"
+        const matchedPhoto = matchPhotoForEmployee(
+          photoMap,
+          row.photo_filename,
+          row.employee_id
         );
-        photoStorageKey = `batches/${batchId}/photos/${safeEmpId}${matchedPhoto.ext}`;
-        await savePrivateFile(photoStorageKey, matchedPhoto.buffer);
+
+        if (!matchedPhoto) {
+          errors.push({
+            field: "photo_filename",
+            message: row.photo_filename
+              ? `Photo "${row.photo_filename}" was not found in the Excel or uploaded ZIP`
+              : `No embedded photo in Excel or matching image in ZIP for EMPCODE "${row.employee_id}"`,
+          });
+        } else {
+          photoStorageKey = `batches/${batchId}/photos/${safeEmpId}${matchedPhoto.ext}`;
+          await savePrivateFile(photoStorageKey, matchedPhoto.buffer);
+          if (!resolvedPhotoName) {
+            resolvedPhotoName = matchedPhoto.filename;
+          }
+        }
       }
 
       const isValid = errors.length === 0;
@@ -152,7 +166,7 @@ export async function POST(req: Request) {
         uid: row.uid,
         emergency_contact: row.emergency_contact,
         blood_group: row.blood_group,
-        photo_filename: row.photo_filename || matchedPhoto?.filename || "",
+        photo_filename: resolvedPhotoName,
         photo_storage_key: photoStorageKey,
         pdf_storage_key: null,
         generation_status: isValid ? "valid" : "invalid",

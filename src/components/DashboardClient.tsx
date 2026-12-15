@@ -294,9 +294,9 @@ export default function DashboardClient({
               Upload New Employee Batch
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              Upload the filled <code>Employees</code> Excel sheet and a ZIP of
-              employee photos named by <code>employee_id</code> or{" "}
-              <code>photo_filename</code>.
+              Upload your Excel workbook (with embedded images in the{" "}
+              <code>Photo</code> column, or an optional <code>.zip</code> of
+              employee photos).
             </p>
 
             <form onSubmit={handleUpload} className="mt-4 space-y-3.5">
@@ -328,7 +328,7 @@ export default function DashboardClient({
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Employee Photos Package (.zip)
+                  Employee Photos Package (.zip, optional if embedded in Excel)
                 </label>
                 <input
                   type="file"
