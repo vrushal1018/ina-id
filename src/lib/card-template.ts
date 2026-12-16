@@ -27,21 +27,37 @@ function escapeHtml(str: string): string {
     .replace(/'/g, "&#39;");
 }
 
-let cachedLogoDataUrl: string | null = null;
+let cachedWhiteLogoDataUrl: string | null = null;
+let cachedStampDataUrl: string | null = null;
 
-function getInaLogoHtml(): string {
-  if (!cachedLogoDataUrl) {
-    const logoPath = path.join(process.cwd(), "src", "assets", "ina-logo.png");
+function getWhiteLogoHtml(): string {
+  if (!cachedWhiteLogoDataUrl) {
+    const logoPath = path.join(
+      process.cwd(),
+      "src",
+      "assets",
+      "ina-logo-white.png"
+    );
     const buf = fs.readFileSync(logoPath);
-    cachedLogoDataUrl = `data:image/png;base64,${buf.toString("base64")}`;
+    cachedWhiteLogoDataUrl = `data:image/png;base64,${buf.toString("base64")}`;
   }
-  return `<img src="${cachedLogoDataUrl}" alt="Ina TechFM" style="height: 12mm; width: auto; display: block;" />`;
+  return `<img src="${cachedWhiteLogoDataUrl}" alt="Ina TechFM" class="header-logo" />`;
 }
 
-const BOTTOM_RIBBON_SVG = `
-<svg viewBox="0 0 220 14" width="55mm" height="3.5mm" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
-  <polygon points="0,7.5 52,7.5 56,11.5 0,11.5" fill="#0089C7" />
-  <polygon points="57,4.5 92,4.5 99,9.5 220,9.5 220,12.5 63,12.5" fill="#0089C7" />
+function getStampHtml(): string {
+  if (!cachedStampDataUrl) {
+    const stampPath = path.join(process.cwd(), "src", "assets", "ina-stamp.png");
+    const buf = fs.readFileSync(stampPath);
+    cachedStampDataUrl = `data:image/png;base64,${buf.toString("base64")}`;
+  }
+  return `<img src="${cachedStampDataUrl}" alt="Authorised Stamp" class="auth-stamp" />`;
+}
+
+// Stylized Ina 'i' mark used as watermark and reverse-side instruction icon
+const INA_MARK_SVG = (fill: string) => `
+<svg viewBox="0 0 64 90" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <circle cx="44" cy="14" r="10.5" fill="${fill}" />
+  <path d="M6 28 L49 28 L49 86 L31 86 L31 44 L19 44 Z" fill="${fill}" />
 </svg>
 `;
 
@@ -50,7 +66,6 @@ export function renderIdCardHtml(
   options?: { forPreview?: boolean }
 ): string {
   const forPreview = options?.forPreview ?? false;
-
   const zoom = employee.photoZoom ?? 1.05;
   const offsetX = employee.photoOffsetX ?? 0;
   const offsetY = employee.photoOffsetY ?? 0;
@@ -86,8 +101,8 @@ export function renderIdCardHtml(
     html, body {
       margin: 0;
       padding: 0;
-      font-family: "Calibri", "Segoe UI", Arial, Helvetica, sans-serif;
-      color: #111827;
+      font-family: "Segoe UI", "Calibri", Arial, Helvetica, sans-serif;
+      color: #0f172a;
       background: ${forPreview ? "#e5e7eb" : "#ffffff"};
     }
 
@@ -117,63 +132,71 @@ export function renderIdCardHtml(
       break-after: auto;
     }
 
-    /* FRONT PAGE */
-    .front-inner {
-      width: 100%;
-      height: 100%;
-      padding: 2mm 3mm 4.2mm 3.5mm;
+    /* ================= FRONT PAGE ================= */
+    .front-header {
+      height: 24.5mm;
+      background: linear-gradient(145deg, #2193D4 0%, #1077B8 100%);
+      position: relative;
+      padding: 3.5mm 4.5mm 0 4.5mm;
+      display: flex;
+      justify-content: flex-end;
+      align-items: flex-start;
+    }
+
+    .header-brand {
+      text-align: center;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
-    }
-
-    .logo-wrap {
-      display: flex;
-      justify-content: center;
       align-items: center;
-      margin-top: 0.2mm;
+      margin-top: 0.5mm;
     }
 
-    .top-section {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-top: 1.2mm;
-      gap: 2mm;
-    }
-
-    .form-box {
-      flex: 1;
-      text-align: center;
-      padding-left: 2mm;
+    .header-logo {
+      height: 9.5mm;
+      width: auto;
+      display: block;
     }
 
     .form-title {
-      font-family: "Cambria", Georgia, "Times New Roman", serif;
-      font-size: 11.5pt;
-      font-weight: 700;
-      letter-spacing: 0.2px;
-      color: #1a1a1a;
+      font-size: 8.5pt;
+      font-weight: 800;
+      color: #ffffff;
+      letter-spacing: 0.3px;
+      margin-top: 1.5mm;
       line-height: 1.1;
     }
 
     .form-sub {
-      font-family: "Cambria", Georgia, "Times New Roman", serif;
-      font-size: 7.5pt;
-      color: #1a1a1a;
-      margin-top: 0.8mm;
+      font-size: 6.4pt;
+      font-weight: 500;
+      color: #ffffff;
+      opacity: 0.95;
+      margin-top: 0.3mm;
+    }
+
+    .photo-frame {
+      position: absolute;
+      top: 3.5mm;
+      left: 5mm;
+      width: 19.5mm;
+      height: 23.5mm;
+      background: #ffffff;
+      border-radius: 2mm;
+      padding: 0.65mm;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+      z-index: 3;
     }
 
     .photo-box {
-      width: 19.5mm;
-      height: 23.5mm;
-      border: 0.35mm solid #111111;
+      width: 100%;
+      height: 100%;
+      border: 0.35mm solid #B8D4E6;
+      border-radius: 1.4mm;
       background: #ffffff;
       overflow: hidden;
       display: flex;
       align-items: center;
       justify-content: center;
-      flex-shrink: 0;
     }
 
     .photo-img {
@@ -188,174 +211,201 @@ export function renderIdCardHtml(
 
     .photo-placeholder {
       font-size: 6.5pt;
-      color: #9ca3af;
+      color: #94a3b8;
       font-weight: 600;
       letter-spacing: 0.5px;
     }
 
-    .details-table {
-      width: 100%;
-      margin-top: 2.2mm;
+    .front-body {
+      position: relative;
+      height: calc(85mm - 24.5mm - 4mm);
+      padding: 5.5mm 3.5mm 2.5mm 4.5mm;
       display: flex;
       flex-direction: column;
-      gap: 1.15mm;
+      justify-content: space-between;
+    }
+
+    .front-watermark {
+      position: absolute;
+      right: 3mm;
+      bottom: 1mm;
+      width: 34mm;
+      height: 48mm;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .details-table {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25mm;
     }
 
     .field-row {
       display: flex;
-      align-items: flex-end;
-      font-size: 6.5pt;
-      line-height: 1.2;
-      min-height: 3.1mm;
-      padding-left: 2.5mm;
-      padding-right: 1.5mm;
-    }
-
-    .field-row.dob-row {
-      padding-right: 0mm;
+      align-items: baseline;
+      font-size: 6.3pt;
+      line-height: 1.22;
     }
 
     .field-label {
-      width: 13mm;
+      width: 15mm;
       flex-shrink: 0;
-      font-weight: 400;
-      color: #111111;
+      color: #334155;
+      font-weight: 500;
+      font-size: 6pt;
     }
 
     .field-colon {
       width: 2mm;
       flex-shrink: 0;
-      text-align: center;
-      font-weight: 600;
+      font-weight: 700;
+      color: #0f172a;
     }
 
     .field-value {
       flex: 1;
-      border-bottom: 0.25mm solid #111111;
-      padding: 0 0.6mm 0.2mm 0.6mm;
-      font-weight: 600;
+      font-weight: 700;
       color: #0f172a;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      font-size: 6pt;
-    }
-
-    .field-value.name-val {
       font-size: 5.9pt;
     }
 
-    .dob-gender-wrap {
-      flex: 1;
-      display: flex;
-      align-items: flex-end;
-      gap: 1.2mm;
-      min-width: 0;
-    }
-
-    .dob-val {
-      flex: 1;
-      border-bottom: 0.25mm solid #111111;
-      padding: 0 0.6mm 0.2mm 0.6mm;
-      font-weight: 600;
-      font-size: 6.3pt;
-      white-space: nowrap;
-    }
-
-    .gender-label {
-      font-weight: 700;
-      font-size: 6.4pt;
-      flex-shrink: 0;
-    }
-
-    .gender-val {
-      width: 7.5mm;
-      flex-shrink: 0;
-      border-bottom: 0.25mm solid #111111;
-      padding: 0 0.4mm 0.2mm 0.4mm;
-      font-weight: 600;
-      font-size: 6.1pt;
-      text-align: center;
-      white-space: nowrap;
-      overflow: hidden;
-    }
-
     .signatories {
+      position: relative;
+      z-index: 2;
       display: flex;
       justify-content: space-between;
       align-items: flex-end;
+      padding: 0 0.5mm;
       margin-top: 2mm;
-      padding: 0 0.5mm 0.4mm 0.5mm;
-      font-size: 6.8pt;
-      font-weight: 700;
-      color: #111111;
     }
 
-    .auth-sig {
-      margin-bottom: 1mm;
+    .sig-block {
+      width: 17.5mm;
+      text-align: center;
+      position: relative;
     }
 
-    .ribbon-footer {
+    .auth-stamp {
       position: absolute;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      line-height: 0;
+      left: 50%;
+      bottom: 5.5mm;
+      transform: translateX(-50%);
+      width: 13.5mm;
+      height: auto;
+      pointer-events: none;
+      z-index: 4;
     }
 
-    /* REVERSE PAGE */
+    .sig-line {
+      border-top: 0.25mm solid #475569;
+      margin-bottom: 0.9mm;
+    }
+
+    .sig-label {
+      font-size: 5.8pt;
+      font-weight: 700;
+      color: #0f172a;
+      line-height: 1.15;
+    }
+
+    .front-footer {
+      height: 4mm;
+      background: linear-gradient(90deg, #1E8ED1 0%, #1077B8 100%);
+    }
+
+    /* ================= REVERSE PAGE ================= */
     .back-page {
-      background: #0C8AC7;
+      background: linear-gradient(155deg, #2193D4 0%, #1077B8 100%);
+      color: #ffffff;
+      padding: 5mm 4.5mm 4mm 5mm;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
+      justify-content: flex-start;
     }
 
-    .back-content {
-      flex: 1;
-      padding: 3.5mm 3mm 2mm 3mm;
-      color: #ffffff;
+    .back-watermark {
+      position: absolute;
+      right: 1mm;
+      bottom: 2mm;
+      width: 40mm;
+      height: 56mm;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .back-inner {
+      position: relative;
+      z-index: 2;
+    }
+
+    .back-title-row {
       display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      min-height: 0;
+      align-items: center;
+      gap: 1.8mm;
+      margin-bottom: 2.4mm;
+    }
+
+    .back-title-icon {
+      width: 2.8mm;
+      height: 3.9mm;
+      flex-shrink: 0;
     }
 
     .back-heading {
-      text-align: center;
-      font-size: 7.5pt;
+      font-size: 8.8pt;
       font-weight: 700;
-      letter-spacing: 0.3px;
-      margin: 0 0 2mm 0;
-      text-transform: uppercase;
+      margin: 0;
+      color: #ffffff;
+      letter-spacing: 0.2px;
     }
 
     .instructions-list {
       margin: 0;
-      padding-left: 5.2mm;
-      padding-right: 1mm;
-      font-size: 6.45pt;
-      line-height: 1.28;
-      font-weight: 600;
+      padding-left: 4mm;
+      font-size: 5.95pt;
+      line-height: 1.32;
+      font-weight: 500;
+      color: #ffffff;
     }
 
     .instructions-list li {
-      margin-bottom: 1mm;
+      margin-bottom: 1.15mm;
+      padding-left: 0.8mm;
+    }
+
+    .back-divider {
+      width: 7.5mm;
+      height: 0.65mm;
+      background: #ffffff;
+      margin: 2.3mm 0 2mm 0;
+    }
+
+    .company-name {
+      font-size: 6.4pt;
+      font-weight: 700;
+      color: #ffffff;
+      margin-bottom: 0.6mm;
     }
 
     .company-address {
-      text-align: center;
-      font-size: 6.35pt;
+      font-size: 5.85pt;
       line-height: 1.3;
-      font-weight: 600;
-      margin-top: 1mm;
+      font-weight: 400;
+      color: #ffffff;
+      opacity: 0.96;
     }
 
-    .back-white-band {
-      height: 5.5mm;
-      background: #ffffff;
-      position: relative;
-      flex-shrink: 0;
+    .company-phone {
+      font-size: 6.4pt;
+      font-weight: 700;
+      color: #ffffff;
+      margin-top: 1.8mm;
     }
   </style>
 </head>
@@ -363,106 +413,119 @@ export function renderIdCardHtml(
   <div class="cards-wrapper">
     <!-- PAGE 1: FRONT -->
     <div class="card-page">
-      <div class="front-inner">
-        <div>
-          <div class="logo-wrap">${getInaLogoHtml()}</div>
+      <div class="front-header">
+        <div class="photo-frame">
+          <div class="photo-box">
+            ${photoBlock}
+          </div>
+        </div>
 
-          <div class="top-section">
-            <div class="form-box">
-              <div class="form-title">FORM-X</div>
-              <div class="form-sub">See Rule 57</div>
-            </div>
-            <div class="photo-box">
-              ${photoBlock}
-            </div>
+        <div class="header-brand">
+          ${getWhiteLogoHtml()}
+          <div class="form-title">FORM-X</div>
+          <div class="form-sub">See Rule 57</div>
+        </div>
+      </div>
+
+      <div class="front-body">
+        <div class="front-watermark">${INA_MARK_SVG("#E7F3FA")}</div>
+
+        <div class="details-table">
+          <div class="field-row">
+            <span class="field-label">Name</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.name)}</span>
           </div>
 
-          <div class="details-table">
-            <div class="field-row">
-              <span class="field-label">Name</span>
-              <span class="field-colon">:</span>
-              <span class="field-value name-val">${escapeHtml(employee.name)}</span>
-            </div>
+          <div class="field-row">
+            <span class="field-label">Date of birth</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.dob)}</span>
+          </div>
 
-            <div class="field-row dob-row">
-              <span class="field-label">DOB</span>
-              <span class="field-colon">:</span>
-              <div class="dob-gender-wrap">
-                <span class="dob-val">${escapeHtml(employee.dob)}</span>
-                <span class="gender-label">GENDER :</span>
-                <span class="gender-val">${escapeHtml(employee.gender)}</span>
-              </div>
-            </div>
+          <div class="field-row">
+            <span class="field-label">Gender</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.gender || "-")}</span>
+          </div>
 
-            <div class="field-row">
-              <span class="field-label">DOJ</span>
-              <span class="field-colon">:</span>
-              <span class="field-value">${escapeHtml(employee.doj)}</span>
-            </div>
+          <div class="field-row">
+            <span class="field-label">Date of joining</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.doj)}</span>
+          </div>
 
-            <div class="field-row">
-              <span class="field-label">DESIG</span>
-              <span class="field-colon">:</span>
-              <span class="field-value">${escapeHtml(employee.designation)}</span>
-            </div>
+          <div class="field-row">
+            <span class="field-label">Designation</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.designation)}</span>
+          </div>
 
-            <div class="field-row">
-              <span class="field-label">UID</span>
-              <span class="field-colon">:</span>
-              <span class="field-value">${escapeHtml(employee.uid)}</span>
-            </div>
+          <div class="field-row">
+            <span class="field-label">UID</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.uid || "-")}</span>
+          </div>
 
-            <div class="field-row">
-              <span class="field-label">Emer. Cont.</span>
-              <span class="field-colon">:</span>
-              <span class="field-value">${escapeHtml(employee.emergency_contact)}</span>
-            </div>
+          <div class="field-row">
+            <span class="field-label">Emergency no.</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.emergency_contact)}</span>
+          </div>
 
-            <div class="field-row">
-              <span class="field-label">EMP. ID.</span>
-              <span class="field-colon">:</span>
-              <span class="field-value">${escapeHtml(employee.employee_id)}</span>
-            </div>
+          <div class="field-row">
+            <span class="field-label">Employee ID</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.employee_id)}</span>
+          </div>
 
-            <div class="field-row">
-              <span class="field-label">BLD. GRP.</span>
-              <span class="field-colon">:</span>
-              <span class="field-value">${escapeHtml(employee.blood_group)}</span>
-            </div>
+          <div class="field-row">
+            <span class="field-label">Blood group</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.blood_group)}</span>
           </div>
         </div>
 
         <div class="signatories">
-          <span>Emp. Signatory</span>
-          <span class="auth-sig">Auth. Signatory</span>
+          <div class="sig-block">
+            <div class="sig-line"></div>
+            <div class="sig-label">Employee<br />signature</div>
+          </div>
+
+          <div class="sig-block">
+            ${getStampHtml()}
+            <div class="sig-line"></div>
+            <div class="sig-label">Authorised<br />signatory</div>
+          </div>
         </div>
       </div>
 
-      <div class="ribbon-footer">${BOTTOM_RIBBON_SVG}</div>
+      <div class="front-footer"></div>
     </div>
 
     <!-- PAGE 2: REVERSE -->
     <div class="card-page back-page">
-      <div class="back-content">
-        <div>
-          <h2 class="back-heading">INSTRUCTIONS</h2>
-          <ol class="instructions-list">
-            <li>This badge relates only to the identity of the person described.</li>
-            <li>For security and verification purposes, the badge must be brought while entering the premises and produced on demand by security staff or an authorised officer of the company.</li>
-            <li>Loss or theft of the badge has to be immediately reported to the issuing authority in writing.</li>
-            <li>The charge will be levied for replacement of the badge.</li>
-            <li>This badge is non-transferable and must be surrendered immediately.</li>
-          </ol>
+      <div class="back-watermark">${INA_MARK_SVG("rgba(255,255,255,0.08)")}</div>
+
+      <div class="back-inner">
+        <div class="back-title-row">
+          <div class="back-title-icon">${INA_MARK_SVG("#FFFFFF")}</div>
+          <h2 class="back-heading">Instructions</h2>
         </div>
 
-        <div class="company-address">
-          Ina TechFM Global Solution Pvt. Ltd.<br />
-          ${addressHtml}
-        </div>
-      </div>
+        <ol class="instructions-list">
+          <li>This badge relates only to the identity of the person described</li>
+          <li>For security and verification purposes, this badge must be brought while entering the premises and produced on demand by security staff or an authorised officer of the company.</li>
+          <li>Loss or theft of badge has to be immediately reported to issuing authority in writing.</li>
+          <li>The charge will be levied for the replacement for the badge.</li>
+          <li>This badge is non-transferable and must be surrendered immediately.</li>
+        </ol>
 
-      <div class="back-white-band">
-        <div class="ribbon-footer">${BOTTOM_RIBBON_SVG}</div>
+        <div class="back-divider"></div>
+
+        <div class="company-name">Ina TechFM Global Solution Pvt. Ltd.</div>
+        <div class="company-address">${addressHtml}</div>
+        <div class="company-phone">Phone: +91 9326906715</div>
       </div>
     </div>
   </div>
