@@ -85,7 +85,7 @@ export const OFFICE_LOCATIONS: OfficeLocation[] = [
     city: "Pune",
     state: "Maharashtra",
     address:
-      "G-411, 3rd Floor, Mega Centre,\nHadapsar,\nPune - 411028, Maharashtra, India",
+      "No. 145, The Capital Commercial Building,\nNear Mega Center, Pune-Solapur Road,\nMagarpatta Chowk, Hadapsar,\nPune - 411028, Maharashtra, India",
   },
   {
     id: "goa",
