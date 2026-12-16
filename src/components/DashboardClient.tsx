@@ -31,6 +31,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { OFFICE_LOCATIONS, DEFAULT_OFFICE_ID } from "@/lib/offices";
+import { upscalePhotoWithEsrgan } from "@/lib/client-upscaler";
 
 interface UserInfo {
   id: string;
@@ -138,6 +139,7 @@ export default function DashboardClient({
   const [savingPhoto, setSavingPhoto] = useState(false);
   const [enhancingPhoto, setEnhancingPhoto] = useState(false);
   const [enhancingBatch, setEnhancingBatch] = useState(false);
+  const [enhanceProgress, setEnhanceProgress] = useState("");
   const [photoSavedMsg, setPhotoSavedMsg] = useState("");
   const [updatingOffice, setUpdatingOffice] = useState(false);
   const [previewVersion, setPreviewVersion] = useState(0);
@@ -350,51 +352,81 @@ export default function DashboardClient({
     }
   }
 
-  async function handleBatchGeminiEnhance() {
+  async function handleBatchUpscaleEnhance() {
     if (!activeBatch) return;
+    const targets = employees.filter((e) => Boolean(e.photo_storage_key));
+    if (targets.length === 0) {
+      setActionError("No employee photos found in this batch.");
+      return;
+    }
+
     setEnhancingBatch(true);
     setActionError("");
+    setEnhanceProgress(`0/${targets.length}`);
+
+    let done = 0;
+    let failed = 0;
     try {
-      const res = await fetch(`/api/batches/${activeBatch.id}/enhance`, {
-        method: "POST",
-      });
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        setActionError(data.error || "Gemini batch enhancement failed.");
-        return;
+      for (const emp of targets) {
+        try {
+          const hdDataUrl = await upscalePhotoWithEsrgan(
+            `/api/employees/${emp.id}/photo?t=${Date.now()}`
+          );
+          const res = await fetch(`/api/employees/${emp.id}/photo`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ dataUrl: hdDataUrl }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.employee) {
+              setEmployees((prev) =>
+                prev.map((x) => (x.id === data.employee.id ? data.employee : x))
+              );
+            }
+            done++;
+          } else {
+            failed++;
+          }
+        } catch {
+          failed++;
+        }
+        setEnhanceProgress(`${done + failed}/${targets.length}`);
       }
-      setActiveBatch(data.batch);
-      setEmployees(data.employees || []);
-      setBatches((prev) =>
-        prev.map((b) => (b.id === data.batch.id ? data.batch : b))
-      );
+
+      if (selectedBatchId) {
+        await fetchBatchDetails(selectedBatchId);
+      }
       setPreviewVersion((v) => v + 1);
-    } catch {
-      setActionError("Network error during Gemini AI enhancement.");
+      if (done === 0 && failed > 0) {
+        setActionError("Could not upscale photos in this browser.");
+      }
     } finally {
       setEnhancingBatch(false);
+      setEnhanceProgress("");
     }
   }
 
-  async function handleEmployeeGeminiEnhance() {
-    if (!previewEmployee) return;
+  async function handleEmployeeUpscaleEnhance() {
+    if (!previewEmployee || !previewEmployee.photo_storage_key) return;
     setEnhancingPhoto(true);
     setPhotoSavedMsg("");
     try {
-      const res = await fetch(
-        `/api/employees/${previewEmployee.id}/enhance`,
-        { method: "POST" }
+      const hdDataUrl = await upscalePhotoWithEsrgan(
+        `/api/employees/${previewEmployee.id}/photo?t=${Date.now()}`
       );
+      const res = await fetch(`/api/employees/${previewEmployee.id}/photo`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dataUrl: hdDataUrl }),
+      });
       const data = await res.json();
       if (!res.ok) {
-        setPhotoSavedMsg(data.error || "AI enhance failed");
+        setPhotoSavedMsg(data.error || "Upscale failed");
         return;
       }
       if (data.employee) {
         setPreviewEmployee(data.employee);
-        setPhotoZoom(data.employee.photo_zoom ?? 1.0);
-        setPhotoOffsetX(data.employee.photo_offset_x ?? 0);
-        setPhotoOffsetY(data.employee.photo_offset_y ?? 0);
         setEmployees((prev) =>
           prev.map((e) => (e.id === data.employee.id ? data.employee : e))
         );
@@ -402,8 +434,10 @@ export default function DashboardClient({
         if (selectedBatchId) {
           fetchBatchDetails(selectedBatchId);
         }
-        setPhotoSavedMsg("HD Enhanced!");
+        setPhotoSavedMsg("Upscaled HD!");
       }
+    } catch {
+      setPhotoSavedMsg("Upscale error");
     } finally {
       setEnhancingPhoto(false);
     }
@@ -670,7 +704,7 @@ export default function DashboardClient({
 
                   <div className="flex flex-wrap items-center gap-2">
                     <button
-                      onClick={handleBatchGeminiEnhance}
+                      onClick={handleBatchUpscaleEnhance}
                       disabled={enhancingBatch || generating}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white px-3.5 py-2 text-xs font-semibold transition cursor-pointer"
                     >
@@ -680,8 +714,8 @@ export default function DashboardClient({
                         <Sparkles className="h-3.5 w-3.5" />
                       )}
                       {enhancingBatch
-                        ? "Enhancing Photos..."
-                        : "AI HD Enhance All"}
+                        ? `Upscaling HD ${enhanceProgress}...`
+                        : "AI Upscale HD All"}
                     </button>
 
                     {activeBatch.valid_records > 0 &&
@@ -1032,7 +1066,7 @@ export default function DashboardClient({
                     )}
                     <button
                       type="button"
-                      onClick={handleEmployeeGeminiEnhance}
+                      onClick={handleEmployeeUpscaleEnhance}
                       disabled={enhancingPhoto || savingPhoto}
                       className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white px-3 py-1 text-[11px] font-semibold cursor-pointer"
                     >
@@ -1041,7 +1075,7 @@ export default function DashboardClient({
                       ) : (
                         <Sparkles className="h-3 w-3" />
                       )}
-                      {enhancingPhoto ? "Enhancing..." : "AI HD Auto-Fit"}
+                      {enhancingPhoto ? "Upscaling..." : "AI Upscale HD"}
                     </button>
                     <button
                       type="button"
