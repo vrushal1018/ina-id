@@ -288,10 +288,61 @@ function upscaleBicubic(
 }
 
 /**
- * Enhances low-resolution / blurry portrait photos for 300-DPI ID card printing:
- * 1. Bicubic upscaling to >= 320px width
+ * Fast edge-preserving smoothing (range-weighted 3x3 filter) to remove scanner
+ * grain and compression blockiness on skin/clothes while keeping edges crisp.
+ */
+function bilateralCleanPass(
+  w: number,
+  h: number,
+  buf: Buffer,
+  lum: Float32Array
+): Buffer {
+  const out = Buffer.from(buf);
+  const sigmaRange = 22;
+  const invTwoSigmaSq = 1 / (2 * sigmaRange * sigmaRange);
+
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      const p = idx * 4;
+      if (buf[p] > 248 && buf[p + 1] > 248 && buf[p + 2] > 248) continue;
+
+      const centerL = lum[idx];
+      let rSum = 0,
+        gSum = 0,
+        bSum = 0,
+        wSum = 0;
+
+      for (let ky = -1; ky <= 1; ky++) {
+        for (let kx = -1; kx <= 1; kx++) {
+          const nIdx = (y + ky) * w + (x + kx);
+          const np = nIdx * 4;
+          const dL = lum[nIdx] - centerL;
+          const spatial = kx === 0 && ky === 0 ? 1.5 : kx === 0 || ky === 0 ? 1.0 : 0.7;
+          const weight = spatial * Math.exp(-(dL * dL) * invTwoSigmaSq);
+          rSum += buf[np] * weight;
+          gSum += buf[np + 1] * weight;
+          bSum += buf[np + 2] * weight;
+          wSum += weight;
+        }
+      }
+
+      if (wSum > 0) {
+        out[p] = clampByte(rSum / wSum);
+        out[p + 1] = clampByte(gSum / wSum);
+        out[p + 2] = clampByte(bSum / wSum);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Enhances low-resolution / blurry portrait photos with an HD print layer:
+ * 1. Bicubic upscaling to >= 420px width (550+ DPI for 19.5mm card box)
  * 2. Gentle tonal contrast stretch on non-white foreground pixels
- * 3. Luminance-only unsharp mask to sharpen facial details without color noise
+ * 3. Edge-preserving bilateral denoise to remove scanner/compression grain
+ * 4. Dual-strength luminance unsharp mask for crisp HD facial details
  */
 export function enhancePortraitForPrintRgba(
   width: number,
@@ -300,12 +351,12 @@ export function enhancePortraitForPrintRgba(
 ): { width: number; height: number; rgba: Buffer } {
   if (width < 20 || height < 20) return { width, height, rgba };
 
-  // 1. Upscale small images to print resolution (~320px wide)
-  const targetW = width < 320 ? Math.min(340, Math.max(300, width * 2)) : width;
+  // 1. Upscale small images to HD print resolution (>= 420px wide)
+  const targetW = width < 420 ? Math.min(460, Math.max(400, width * 3)) : width;
   const up = upscaleBicubic(width, height, rgba, targetW);
   const w = up.width;
   const h = up.height;
-  const buf = up.rgba;
+  let buf = up.rgba;
   const total = w * h;
 
   // 2. Compute luminance & gentle foreground auto-levels (ignore pure white background)
@@ -369,10 +420,17 @@ export function enhancePortraitForPrintRgba(
     }
   }
 
-  // 3. Luminance-only 3x3 Unsharp Mask (sharpen edges, keep pure white bg untouched)
+  // 3. Edge-preserving bilateral HD denoise pass (smooths grain, keeps edges sharp)
+  buf = bilateralCleanPass(w, h, buf, lum);
+  for (let i = 0; i < total; i++) {
+    const p = i * 4;
+    lum[i] = 0.299 * buf[p] + 0.587 * buf[p + 1] + 0.114 * buf[p + 2];
+  }
+
+  // 4. Crisp HD Luminance Unsharp Mask (keep pure white bg untouched)
   const out = Buffer.from(buf);
-  const amount = 0.65;
-  const threshold = 3;
+  const amount = 0.85;
+  const threshold = 2.5;
 
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
