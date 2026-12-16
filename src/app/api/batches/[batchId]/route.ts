@@ -15,11 +15,11 @@ export async function GET(
   try {
     await requireAuth();
     const { batchId } = await context.params;
-    const batch = getBatchById(batchId);
+    const batch = await getBatchById(batchId);
     if (!batch) {
       return NextResponse.json({ error: "Batch not found" }, { status: 404 });
     }
-    const employees = getEmployeesByBatch(batchId);
+    const employees = await getEmployeesByBatch(batchId);
     return NextResponse.json({ batch, employees });
   } catch (err) {
     return handleApiError(err);
@@ -33,12 +33,12 @@ export async function DELETE(
   try {
     await requireAuth();
     const { batchId } = await context.params;
-    const batch = getBatchById(batchId);
+    const batch = await getBatchById(batchId);
     if (!batch) {
       return NextResponse.json({ error: "Batch not found" }, { status: 404 });
     }
     await deleteBatchStorage(batchId);
-    deleteBatchById(batchId);
+    await deleteBatchById(batchId);
     return NextResponse.json({ ok: true });
   } catch (err) {
     return handleApiError(err);

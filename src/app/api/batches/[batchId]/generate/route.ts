@@ -20,7 +20,7 @@ export async function POST(
   try {
     await requireAuth();
     const { batchId } = await context.params;
-    const batch = getBatchById(batchId);
+    const batch = await getBatchById(batchId);
     if (!batch) {
       return NextResponse.json({ error: "Batch not found" }, { status: 404 });
     }
@@ -52,7 +52,7 @@ export async function POST(
       );
     }
 
-    const employees = getEmployeesByBatch(batchId);
+    const employees = await getEmployeesByBatch(batchId);
     const targets = employees.filter((emp) => {
       if (!emp.employee_id && !emp.name) return false;
       if (retryOnly) {
@@ -73,7 +73,7 @@ export async function POST(
       );
     }
 
-    updateBatchStatus(batchId, { status: "processing" });
+    await updateBatchStatus(batchId, { status: "processing" });
 
     let completedCount = employees.filter(
       (e) => e.generation_status === "completed" && !force
@@ -84,7 +84,7 @@ export async function POST(
 
     await withPdfBrowser(async (browser) => {
       for (const emp of targets) {
-        updateEmployee(emp.id, {
+        await updateEmployee(emp.id, {
           generation_status: "processing",
           generation_error: null,
         });
@@ -96,7 +96,7 @@ export async function POST(
           const pdfStorageKey = `batches/${batchId}/pdfs/${filename}`;
           await savePrivateFile(pdfStorageKey, pdfBuffer);
 
-          updateEmployee(emp.id, {
+          await updateEmployee(emp.id, {
             pdf_storage_key: pdfStorageKey,
             generation_status: "completed",
             generation_error: null,
@@ -105,14 +105,14 @@ export async function POST(
         } catch (err) {
           const msg =
             err instanceof Error ? err.message : "PDF rendering failed";
-          updateEmployee(emp.id, {
+          await updateEmployee(emp.id, {
             generation_status: "failed",
             generation_error: msg,
           });
           failedCount++;
         }
 
-        updateBatchStatus(batchId, {
+        await updateBatchStatus(batchId, {
           generated_records: completedCount,
           failed_records: failedCount,
         });
@@ -120,15 +120,15 @@ export async function POST(
     });
 
     const finalStatus = completedCount > 0 ? "completed" : "failed";
-    updateBatchStatus(batchId, {
+    await updateBatchStatus(batchId, {
       status: finalStatus,
       generated_records: completedCount,
       failed_records: failedCount,
       completed_at: new Date().toISOString(),
     });
 
-    const updatedBatch = getBatchById(batchId);
-    const updatedEmployees = getEmployeesByBatch(batchId);
+    const updatedBatch = await getBatchById(batchId);
+    const updatedEmployees = await getEmployeesByBatch(batchId);
 
     return NextResponse.json({
       batch: updatedBatch,

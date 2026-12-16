@@ -19,4 +19,12 @@ export const env = {
   CHROME_EXECUTABLE_PATH: process.env.CHROME_EXECUTABLE_PATH || "",
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
   GEMINI_IMAGE_MODEL: process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image",
+  MONGODB_URI: process.env.MONGODB_URI || "",
+  MONGODB_DB_NAME: process.env.MONGODB_DB_NAME || "ina_id_cards",
 };
+
+export function isMongoConfigured(): boolean {
+  return Boolean(
+    env.MONGODB_URI && !env.MONGODB_URI.includes("<db_password>")
+  );
+}

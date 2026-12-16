@@ -13,12 +13,12 @@ export async function GET(
   try {
     await requireAuth();
     const { batchId } = await context.params;
-    const batch = getBatchById(batchId);
+    const batch = await getBatchById(batchId);
     if (!batch) {
       return NextResponse.json({ error: "Batch not found" }, { status: 404 });
     }
 
-    const employees = getEmployeesByBatch(batchId).filter(
+    const employees = (await getEmployeesByBatch(batchId)).filter(
       (e) => e.generation_status === "completed" && e.pdf_storage_key
     );
 

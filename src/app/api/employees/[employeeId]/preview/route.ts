@@ -12,7 +12,7 @@ export async function GET(
   try {
     await requireAuth();
     const { employeeId } = await context.params;
-    const employee = getEmployeeById(employeeId);
+    const employee = await getEmployeeById(employeeId);
     if (!employee) {
       return NextResponse.json({ error: "Employee not found" }, { status: 404 });
     }

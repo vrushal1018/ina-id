@@ -23,12 +23,12 @@ export async function POST(
   try {
     await requireAuth();
     const { batchId } = await context.params;
-    const batch = getBatchById(batchId);
+    const batch = await getBatchById(batchId);
     if (!batch) {
       return NextResponse.json({ error: "Batch not found" }, { status: 404 });
     }
 
-    const employees = getEmployeesByBatch(batchId).filter(
+    const employees = (await getEmployeesByBatch(batchId)).filter(
       (e) => Boolean(e.photo_storage_key)
     );
     if (employees.length === 0) {
@@ -66,7 +66,7 @@ export async function POST(
               await deletePrivateFile(emp.pdf_storage_key);
             }
 
-            updateEmployee(emp.id, {
+            await updateEmployee(emp.id, {
               photo_storage_key: newPhotoKey,
               photo_zoom: 1.0,
               photo_offset_x: 0,
@@ -89,11 +89,11 @@ export async function POST(
     }
 
     if (enhancedCount > 0) {
-      const updatedEmps = getEmployeesByBatch(batchId);
+      const updatedEmps = await getEmployeesByBatch(batchId);
       const generatedCount = updatedEmps.filter(
         (e) => e.generation_status === "completed"
       ).length;
-      updateBatchStatus(batchId, {
+      await updateBatchStatus(batchId, {
         generated_records: generatedCount,
         status: generatedCount < batch.valid_records ? "ready" : batch.status,
       });
@@ -103,8 +103,8 @@ export async function POST(
       enhanced: enhancedCount,
       failed: failedCount,
       error: enhancedCount === 0 ? firstError || "Gemini enhancement failed" : undefined,
-      batch: getBatchById(batchId),
-      employees: getEmployeesByBatch(batchId),
+      batch: await getBatchById(batchId),
+      employees: await getEmployeesByBatch(batchId),
     });
   } catch (err) {
     return handleApiError(err);

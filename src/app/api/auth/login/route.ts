@@ -23,7 +23,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const user = findUserByEmail(parsed.data.email);
+    const user = await findUserByEmail(parsed.data.email);
     if (!user) {
       return NextResponse.json(
         { error: "Invalid email or password." },

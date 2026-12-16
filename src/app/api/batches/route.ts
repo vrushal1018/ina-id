@@ -25,7 +25,7 @@ const MAX_ZIP_BYTES = 100 * 1024 * 1024; // 100MB
 export async function GET() {
   try {
     await requireAuth();
-    const batches = listBatches();
+    const batches = await listBatches();
     return NextResponse.json({ batches });
   } catch (err) {
     return handleApiError(err);
@@ -193,7 +193,7 @@ export async function POST(req: Request) {
       totalValid += validCount;
       totalInvalid += invalidCount;
 
-      const batch = createBatch({
+      const batch = await createBatch({
         id: batchId,
         batchName,
         uploadedBy: session.sub,
@@ -205,7 +205,7 @@ export async function POST(req: Request) {
         status: validCount > 0 ? "ready" : "failed",
       });
 
-      insertEmployees(employeeRecords);
+      await insertEmployees(employeeRecords);
       createdBatches.push(batch);
     }
 

@@ -15,7 +15,7 @@ export async function GET(
   try {
     await requireAuth();
     const { employeeId } = await context.params;
-    const employee = getEmployeeById(employeeId);
+    const employee = await getEmployeeById(employeeId);
     if (!employee) {
       return NextResponse.json({ error: "Employee not found" }, { status: 404 });
     }
@@ -32,7 +32,7 @@ export async function GET(
       const filename = formatPdfFilename(employee);
       const pdfStorageKey = `batches/${employee.batch_id}/pdfs/${filename}`;
       await savePrivateFile(pdfStorageKey, pdfBuffer);
-      updateEmployee(employee.id, {
+      await updateEmployee(employee.id, {
         pdf_storage_key: pdfStorageKey,
         generation_status: "completed",
         generation_error: null,

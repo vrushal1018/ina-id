@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import bcrypt from "bcryptjs";
-import { env } from "@/lib/env";
+import { env, isMongoConfigured } from "@/lib/env";
+import { getMongoDb } from "@/lib/mongo";
 
 export type BatchStatus =
   | "uploaded"
@@ -147,8 +147,9 @@ export function getDb(): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_employees_batch_empid ON employees(batch_id, employee_id);
   `);
 
-  // Safe migrations for existing databases
-  const empCols = db.prepare("PRAGMA table_info(employees)").all() as Array<{ name: string }>;
+  const empCols = db
+    .prepare("PRAGMA table_info(employees)")
+    .all() as Array<{ name: string }>;
   const colNames = new Set(empCols.map((c) => c.name));
   if (!colNames.has("photo_zoom")) {
     db.exec("ALTER TABLE employees ADD COLUMN photo_zoom REAL NOT NULL DEFAULT 1.05;");
@@ -162,12 +163,13 @@ export function getDb(): DatabaseSync {
   if (!colNames.has("office_id")) {
     db.exec("ALTER TABLE employees ADD COLUMN office_id TEXT NOT NULL DEFAULT 'mumbai-hq';");
   }
-  const batchCols = db.prepare("PRAGMA table_info(batches)").all() as Array<{ name: string }>;
+  const batchCols = db
+    .prepare("PRAGMA table_info(batches)")
+    .all() as Array<{ name: string }>;
   if (!batchCols.some((c) => c.name === "office_id")) {
     db.exec("ALTER TABLE batches ADD COLUMN office_id TEXT NOT NULL DEFAULT 'mumbai-hq';");
   }
 
-  // Seed default admin user if users table is empty
   const countRow = db.prepare("SELECT COUNT(*) as cnt FROM users").get() as {
     cnt: number;
   };
@@ -192,10 +194,21 @@ export function getDb(): DatabaseSync {
 
 function toPlainRow<T>(row: unknown): T | undefined {
   if (!row || typeof row !== "object") return undefined;
-  return { ...(row as Record<string, unknown>) } as T;
+  const copy = { ...(row as Record<string, unknown>) };
+  if ("_id" in copy) delete copy._id;
+  return copy as T;
 }
 
-export function findUserByEmail(email: string): UserRecord | undefined {
+export async function findUserByEmail(
+  email: string
+): Promise<UserRecord | undefined> {
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const doc = await db
+      .collection("users")
+      .findOne({ email: email.trim().toLowerCase() });
+    return toPlainRow<UserRecord>(doc);
+  }
   const db = getDb();
   const row = db
     .prepare("SELECT * FROM users WHERE LOWER(email) = LOWER(?)")
@@ -203,13 +216,20 @@ export function findUserByEmail(email: string): UserRecord | undefined {
   return toPlainRow<UserRecord>(row);
 }
 
-export function findUserById(id: string): UserRecord | undefined {
+export async function findUserById(
+  id: string
+): Promise<UserRecord | undefined> {
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const doc = await db.collection("users").findOne({ id });
+    return toPlainRow<UserRecord>(doc);
+  }
   const db = getDb();
   const row = db.prepare("SELECT * FROM users WHERE id = ?").get(id);
   return toPlainRow<UserRecord>(row);
 }
 
-export function createBatch(params: {
+export async function createBatch(params: {
   id: string;
   batchName: string;
   uploadedBy: string;
@@ -219,9 +239,33 @@ export function createBatch(params: {
   failedRecords: number;
   officeId?: string;
   status: BatchStatus;
-}): BatchRecord {
-  const db = getDb();
+}): Promise<BatchRecord> {
   const now = new Date().toISOString();
+  const officeId = params.officeId || "mumbai-hq";
+
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const user = await findUserById(params.uploadedBy);
+    const doc: BatchRecord = {
+      id: params.id,
+      batch_name: params.batchName,
+      uploaded_by: params.uploadedBy,
+      uploaded_by_name: user?.name || "Ina TechFM Admin",
+      source_file_name: params.sourceFileName,
+      total_records: params.totalRecords,
+      valid_records: params.validRecords,
+      failed_records: params.failedRecords,
+      generated_records: 0,
+      office_id: officeId,
+      status: params.status,
+      created_at: now,
+      completed_at: null,
+    };
+    await db.collection("batches").insertOne({ ...doc });
+    return doc;
+  }
+
+  const db = getDb();
   db.prepare(
     `INSERT INTO batches (id, batch_name, uploaded_by, source_file_name, total_records, valid_records, failed_records, generated_records, office_id, status, created_at, completed_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL)`
@@ -233,14 +277,21 @@ export function createBatch(params: {
     params.totalRecords,
     params.validRecords,
     params.failedRecords,
-    params.officeId || "mumbai-hq",
+    officeId,
     params.status,
     now
   );
-  return getBatchById(params.id)!;
+  return (await getBatchById(params.id))!;
 }
 
-export function getBatchById(batchId: string): BatchRecord | undefined {
+export async function getBatchById(
+  batchId: string
+): Promise<BatchRecord | undefined> {
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const doc = await db.collection("batches").findOne({ id: batchId });
+    return toPlainRow<BatchRecord>(doc);
+  }
   const db = getDb();
   const row = db
     .prepare(
@@ -253,7 +304,16 @@ export function getBatchById(batchId: string): BatchRecord | undefined {
   return toPlainRow<BatchRecord>(row);
 }
 
-export function listBatches(): BatchRecord[] {
+export async function listBatches(): Promise<BatchRecord[]> {
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const docs = await db
+      .collection("batches")
+      .find({})
+      .sort({ created_at: -1 })
+      .toArray();
+    return docs.map((d) => toPlainRow<BatchRecord>(d)!);
+  }
   const db = getDb();
   const rows = db
     .prepare(
@@ -266,7 +326,7 @@ export function listBatches(): BatchRecord[] {
   return rows.map((row) => toPlainRow<BatchRecord>(row)!);
 }
 
-export function updateBatchStatus(
+export async function updateBatchStatus(
   batchId: string,
   updates: Partial<{
     total_records: number;
@@ -276,7 +336,19 @@ export function updateBatchStatus(
     status: BatchStatus;
     completed_at: string | null;
   }>
-): void {
+): Promise<void> {
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const setObj: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(updates)) {
+      if (v !== undefined) setObj[k] = v;
+    }
+    if (Object.keys(setObj).length > 0) {
+      await db.collection("batches").updateOne({ id: batchId }, { $set: setObj });
+    }
+    return;
+  }
+
   const db = getDb();
   const fields: string[] = [];
   const values: (string | number | null)[] = [];
@@ -295,17 +367,27 @@ export function updateBatchStatus(
   );
 }
 
-export function deleteBatchById(batchId: string): void {
+export async function deleteBatchById(batchId: string): Promise<void> {
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    await db.collection("employees").deleteMany({ batch_id: batchId });
+    await db.collection("batches").deleteOne({ id: batchId });
+    return;
+  }
   const db = getDb();
   db.prepare("DELETE FROM batches WHERE id = ?").run(batchId);
 }
 
 function mapEmployeeRow(row: Record<string, unknown>): EmployeeRecord {
   let parsedErrors: ValidationErrorItem[] = [];
-  try {
-    parsedErrors = JSON.parse((row.validation_errors as string) || "[]");
-  } catch {
-    parsedErrors = [];
+  if (Array.isArray(row.validation_errors)) {
+    parsedErrors = row.validation_errors as ValidationErrorItem[];
+  } else {
+    try {
+      parsedErrors = JSON.parse((row.validation_errors as string) || "[]");
+    } catch {
+      parsedErrors = [];
+    }
   }
   return {
     id: row.id as string,
@@ -323,8 +405,10 @@ function mapEmployeeRow(row: Record<string, unknown>): EmployeeRecord {
     photo_filename: row.photo_filename as string,
     photo_storage_key: (row.photo_storage_key as string | null) ?? null,
     photo_zoom: typeof row.photo_zoom === "number" ? row.photo_zoom : 1.05,
-    photo_offset_x: typeof row.photo_offset_x === "number" ? row.photo_offset_x : 0,
-    photo_offset_y: typeof row.photo_offset_y === "number" ? row.photo_offset_y : 0,
+    photo_offset_x:
+      typeof row.photo_offset_x === "number" ? row.photo_offset_x : 0,
+    photo_offset_y:
+      typeof row.photo_offset_y === "number" ? row.photo_offset_y : 0,
     office_id: (row.office_id as string) || "mumbai-hq",
     pdf_storage_key: (row.pdf_storage_key as string | null) ?? null,
     generation_status: row.generation_status as GenerationStatus,
@@ -335,8 +419,8 @@ function mapEmployeeRow(row: Record<string, unknown>): EmployeeRecord {
   };
 }
 
-export function insertEmployees(
-  employees: Omit<
+export async function insertEmployees(
+  employees: (Omit<
     EmployeeRecord,
     | "created_at"
     | "updated_at"
@@ -344,16 +428,33 @@ export function insertEmployees(
     | "photo_offset_x"
     | "photo_offset_y"
     | "office_id"
-  >[] &
+  > &
     Partial<
       Pick<
         EmployeeRecord,
         "photo_zoom" | "photo_offset_x" | "photo_offset_y" | "office_id"
       >
-    >[]
-): void {
-  const db = getDb();
+    >)[]
+): Promise<void> {
+  if (employees.length === 0) return;
   const now = new Date().toISOString();
+
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const docs = employees.map((emp) => ({
+      ...emp,
+      photo_zoom: emp.photo_zoom ?? 1.05,
+      photo_offset_x: emp.photo_offset_x ?? 0,
+      photo_offset_y: emp.photo_offset_y ?? 0,
+      office_id: emp.office_id ?? "mumbai-hq",
+      created_at: now,
+      updated_at: now,
+    }));
+    await db.collection("employees").insertMany(docs);
+    return;
+  }
+
+  const db = getDb();
   const stmt = db.prepare(`
     INSERT INTO employees (
       id, batch_id, row_number, employee_id, name, dob, gender, doj,
@@ -401,7 +502,18 @@ export function insertEmployees(
   }
 }
 
-export function getEmployeesByBatch(batchId: string): EmployeeRecord[] {
+export async function getEmployeesByBatch(
+  batchId: string
+): Promise<EmployeeRecord[]> {
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const docs = await db
+      .collection("employees")
+      .find({ batch_id: batchId })
+      .sort({ row_number: 1 })
+      .toArray();
+    return docs.map((d) => mapEmployeeRow(d as unknown as Record<string, unknown>));
+  }
   const db = getDb();
   const rows = db
     .prepare(
@@ -411,7 +523,14 @@ export function getEmployeesByBatch(batchId: string): EmployeeRecord[] {
   return rows.map(mapEmployeeRow);
 }
 
-export function getEmployeeById(id: string): EmployeeRecord | undefined {
+export async function getEmployeeById(
+  id: string
+): Promise<EmployeeRecord | undefined> {
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const doc = await db.collection("employees").findOne({ id });
+    return doc ? mapEmployeeRow(doc as unknown as Record<string, unknown>) : undefined;
+  }
   const db = getDb();
   const row = db.prepare("SELECT * FROM employees WHERE id = ?").get(id) as
     | Record<string, unknown>
@@ -419,7 +538,7 @@ export function getEmployeeById(id: string): EmployeeRecord | undefined {
   return row ? mapEmployeeRow(row) : undefined;
 }
 
-export function updateEmployee(
+export async function updateEmployee(
   id: string,
   updates: Partial<{
     photo_storage_key: string | null;
@@ -432,10 +551,22 @@ export function updateEmployee(
     generation_error: string | null;
     validation_errors: ValidationErrorItem[];
   }>
-): void {
+): Promise<void> {
+  const now = new Date().toISOString();
+
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const setObj: Record<string, unknown> = { updated_at: now };
+    for (const [k, v] of Object.entries(updates)) {
+      if (v !== undefined) setObj[k] = v;
+    }
+    await db.collection("employees").updateOne({ id }, { $set: setObj });
+    return;
+  }
+
   const db = getDb();
   const fields: string[] = ["updated_at = ?"];
-  const values: (string | number | null)[] = [new Date().toISOString()];
+  const values: (string | number | null)[] = [now];
 
   if (updates.photo_storage_key !== undefined) {
     fields.push("photo_storage_key = ?");
@@ -480,9 +611,45 @@ export function updateEmployee(
   );
 }
 
-export function updateBatchOffice(batchId: string, officeId: string): void {
-  const db = getDb();
+export async function updateBatchOffice(
+  batchId: string,
+  officeId: string
+): Promise<void> {
   const now = new Date().toISOString();
+
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const batch = await getBatchById(batchId);
+    if (!batch) return;
+    await db.collection("batches").updateOne(
+      { id: batchId },
+      {
+        $set: {
+          office_id: officeId,
+          generated_records: 0,
+          status: batch.valid_records > 0 ? "ready" : batch.status,
+        },
+      }
+    );
+    await db.collection("employees").updateMany(
+      { batch_id: batchId, generation_status: "completed" },
+      {
+        $set: {
+          office_id: officeId,
+          pdf_storage_key: null,
+          generation_status: "valid",
+          updated_at: now,
+        },
+      }
+    );
+    await db.collection("employees").updateMany(
+      { batch_id: batchId, generation_status: { $ne: "completed" } },
+      { $set: { office_id: officeId, pdf_storage_key: null, updated_at: now } }
+    );
+    return;
+  }
+
+  const db = getDb();
   db.exec("BEGIN");
   try {
     db.prepare(

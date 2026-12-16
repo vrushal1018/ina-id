@@ -25,7 +25,7 @@ export async function GET(
   try {
     await requireAuth();
     const { employeeId } = await context.params;
-    const employee = getEmployeeById(employeeId);
+    const employee = await getEmployeeById(employeeId);
     if (!employee || !employee.photo_storage_key) {
       return NextResponse.json({ error: "Photo not found" }, { status: 404 });
     }
@@ -67,7 +67,7 @@ export async function POST(
   try {
     await requireAuth();
     const { employeeId } = await context.params;
-    const employee = getEmployeeById(employeeId);
+    const employee = await getEmployeeById(employeeId);
     if (!employee) {
       return NextResponse.json({ error: "Employee not found" }, { status: 404 });
     }
@@ -100,25 +100,25 @@ export async function POST(
         ? "valid"
         : employee.generation_status;
 
-    updateEmployee(employee.id, {
+    await updateEmployee(employee.id, {
       photo_storage_key: newPhotoKey,
       pdf_storage_key: null,
       generation_status: nextStatus,
     });
 
-    const batch = getBatchById(employee.batch_id);
+    const batch = await getBatchById(employee.batch_id);
     if (batch && employee.generation_status === "completed") {
-      const allEmps = getEmployeesByBatch(employee.batch_id);
+      const allEmps = await getEmployeesByBatch(employee.batch_id);
       const generatedCount = allEmps.filter(
         (e) => e.generation_status === "completed"
       ).length;
-      updateBatchStatus(employee.batch_id, {
+      await updateBatchStatus(employee.batch_id, {
         generated_records: generatedCount,
         status: generatedCount < batch.valid_records ? "ready" : batch.status,
       });
     }
 
-    return NextResponse.json({ employee: getEmployeeById(employee.id) });
+    return NextResponse.json({ employee: await getEmployeeById(employee.id) });
   } catch (err) {
     return handleApiError(err);
   }
@@ -137,7 +137,7 @@ export async function PATCH(
   try {
     await requireAuth();
     const { employeeId } = await context.params;
-    const employee = getEmployeeById(employeeId);
+    const employee = await getEmployeeById(employeeId);
     if (!employee) {
       return NextResponse.json({ error: "Employee not found" }, { status: 404 });
     }
@@ -160,7 +160,7 @@ export async function PATCH(
         ? "valid"
         : employee.generation_status;
 
-    updateEmployee(employee.id, {
+    await updateEmployee(employee.id, {
       photo_zoom: Number(parsed.data.zoom.toFixed(2)),
       photo_offset_x: Number(parsed.data.offsetX.toFixed(1)),
       photo_offset_y: Number(parsed.data.offsetY.toFixed(1)),
@@ -169,19 +169,19 @@ export async function PATCH(
     });
 
     // Keep batch generated count & status in sync if a completed PDF was invalidated
-    const batch = getBatchById(employee.batch_id);
+    const batch = await getBatchById(employee.batch_id);
     if (batch && employee.generation_status === "completed") {
-      const allEmps = getEmployeesByBatch(employee.batch_id);
+      const allEmps = await getEmployeesByBatch(employee.batch_id);
       const generatedCount = allEmps.filter(
         (e) => e.generation_status === "completed"
       ).length;
-      updateBatchStatus(employee.batch_id, {
+      await updateBatchStatus(employee.batch_id, {
         generated_records: generatedCount,
         status: generatedCount < batch.valid_records ? "ready" : batch.status,
       });
     }
 
-    const updated = getEmployeeById(employee.id);
+    const updated = await getEmployeeById(employee.id);
     return NextResponse.json({ employee: updated });
   } catch (err) {
     return handleApiError(err);

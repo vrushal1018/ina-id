@@ -21,7 +21,7 @@ export async function PATCH(
   try {
     await requireAuth();
     const { batchId } = await context.params;
-    const batch = getBatchById(batchId);
+    const batch = await getBatchById(batchId);
     if (!batch) {
       return NextResponse.json({ error: "Batch not found" }, { status: 404 });
     }
@@ -38,18 +38,18 @@ export async function PATCH(
       );
     }
 
-    const employees = getEmployeesByBatch(batchId);
+    const employees = await getEmployeesByBatch(batchId);
     for (const emp of employees) {
       if (emp.pdf_storage_key) {
         await deletePrivateFile(emp.pdf_storage_key);
       }
     }
 
-    updateBatchOffice(batchId, parsed.data.officeId);
+    await updateBatchOffice(batchId, parsed.data.officeId);
 
     return NextResponse.json({
-      batch: getBatchById(batchId),
-      employees: getEmployeesByBatch(batchId),
+      batch: await getBatchById(batchId),
+      employees: await getEmployeesByBatch(batchId),
     });
   } catch (err) {
     return handleApiError(err);

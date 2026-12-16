@@ -11,7 +11,7 @@ export default async function HomePage() {
     redirect("/login");
   }
 
-  const batches = listBatches();
+  const batches = await listBatches();
 
   return (
     <DashboardClient
