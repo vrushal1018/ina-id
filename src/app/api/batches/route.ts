@@ -94,7 +94,10 @@ export async function POST(req: Request) {
     const fileHash = hasher.digest("hex");
 
     const existingBatches = await findBatchesByFileHash(fileHash);
-    if (existingBatches.length > 0) {
+    if (
+      existingBatches.length > 0 &&
+      existingBatches.every((b) => (b.pipeline_version ?? 1) >= 2)
+    ) {
       const activated = await activateUploadByFileHash(fileHash);
       const total = activated.reduce((sum, b) => sum + b.total_records, 0);
       const valid = activated.reduce((sum, b) => sum + b.valid_records, 0);

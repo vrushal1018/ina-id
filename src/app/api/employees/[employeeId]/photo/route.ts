@@ -38,7 +38,7 @@ export async function GET(
       const png = convertEmfToPng(buf);
       if (png) buf = png;
     } else {
-      const png = convertImageToWhiteBgPng(buf, ext);
+      const png = convertImageToWhiteBgPng(buf, ext, { skipEnhance: ext === ".png" });
       if (png) {
         buf = png;
       } else if (ext === ".jpg" || ext === ".jpeg") {

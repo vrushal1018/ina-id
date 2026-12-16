@@ -738,7 +738,8 @@ export function enhancePortraitForPrintRgba(
  */
 export function convertImageToWhiteBgPng(
   buffer: Buffer,
-  extOrMime: string
+  extOrMime: string,
+  options?: { skipEnhance?: boolean }
 ): Buffer | null {
   try {
     const lower = extOrMime.toLowerCase();
@@ -749,16 +750,14 @@ export function convertImageToWhiteBgPng(
         parsed.height,
         Buffer.from(parsed.data)
       );
-      const enhanced = enhancePortraitForPrintRgba(
-        parsed.width,
-        parsed.height,
-        whiteRgba
-      );
+      const finalImg = options?.skipEnhance
+        ? { width: parsed.width, height: parsed.height, rgba: whiteRgba }
+        : enhancePortraitForPrintRgba(parsed.width, parsed.height, whiteRgba);
       const outPng = new PNG({
-        width: enhanced.width,
-        height: enhanced.height,
+        width: finalImg.width,
+        height: finalImg.height,
       });
-      outPng.data = enhanced.rgba;
+      outPng.data = finalImg.rgba;
       return PNG.sync.write(outPng);
     }
 
@@ -769,13 +768,11 @@ export function convertImageToWhiteBgPng(
         decoded.height,
         Buffer.from(decoded.data)
       );
-      const enhanced = enhancePortraitForPrintRgba(
-        decoded.width,
-        decoded.height,
-        whiteRgba
-      );
-      const png = new PNG({ width: enhanced.width, height: enhanced.height });
-      png.data = enhanced.rgba;
+      const finalImg = options?.skipEnhance
+        ? { width: decoded.width, height: decoded.height, rgba: whiteRgba }
+        : enhancePortraitForPrintRgba(decoded.width, decoded.height, whiteRgba);
+      const png = new PNG({ width: finalImg.width, height: finalImg.height });
+      png.data = finalImg.rgba;
       return PNG.sync.write(png);
     }
   } catch {

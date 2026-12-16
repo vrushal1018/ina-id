@@ -44,6 +44,7 @@ export interface BatchRecord {
   upload_id?: string;
   file_hash?: string;
   is_active?: boolean | number;
+  pipeline_version?: number;
   status: BatchStatus;
   created_at: string;
   completed_at: string | null;
@@ -256,6 +257,7 @@ export async function createBatch(params: {
   uploadId?: string;
   fileHash?: string;
   isActive?: boolean;
+  pipelineVersion?: number;
   status: BatchStatus;
 }): Promise<BatchRecord> {
   const now = new Date().toISOString();
@@ -281,6 +283,7 @@ export async function createBatch(params: {
       upload_id: uploadId,
       file_hash: fileHash,
       is_active: isActive,
+      pipeline_version: params.pipelineVersion ?? 2,
       status: params.status,
       created_at: now,
       completed_at: null,
