@@ -198,9 +198,9 @@ export function replaceStudioBgWithWhiteRgba(
   const trG: number[] = [];
   const trB: number[] = [];
 
-  // Sample outer top-left and top-right corners (avoid hair near top-center)
-  const xOff = 1;
-  const yOff = 1;
+  // Sample outer top-left and top-right corners (inset slightly past any 1-3px border, avoiding top-center hair)
+  const xOff = Math.max(2, Math.floor(width * 0.04));
+  const yOff = Math.max(2, Math.floor(height * 0.03));
   const sampleW = Math.max(3, Math.floor(width * 0.08));
   const sampleH = Math.max(2, Math.floor(height * 0.04));
 
@@ -221,8 +221,8 @@ export function replaceStudioBgWithWhiteRgba(
   const bgL = [median(tlR), median(tlG), median(tlB)];
   const bgR = [median(trR), median(trG), median(trB)];
 
-  // Only replace if top-left and top-right corners share a similar background color
-  if (colorDist(bgL[0], bgL[1], bgL[2], bgR[0], bgR[1], bgR[2]) > 75) {
+  // Only replace if top-left and top-right corners share a reasonably similar background color
+  if (colorDist(bgL[0], bgL[1], bgL[2], bgR[0], bgR[1], bgR[2]) > 120) {
     return rgba;
   }
 
@@ -237,12 +237,13 @@ export function replaceStudioBgWithWhiteRgba(
     return rgba;
   }
 
-  // Avoid wiping dark hair/shadows where hair touches the top corners
+  // Avoid wiping dark hair/shadows where hair touches the top corners,
+  // while still allowing saturated dark colored studio backdrops (e.g. navy/royal blue)
   const bgLum = 0.299 * bgColor[0] + 0.587 * bgColor[1] + 0.114 * bgColor[2];
   const bgSat =
     Math.max(bgColor[0], bgColor[1], bgColor[2]) -
     Math.min(bgColor[0], bgColor[1], bgColor[2]);
-  if (bgLum < 60 || (bgLum < 95 && bgSat < 45)) {
+  if ((bgLum < 50 && bgSat < 35) || (bgLum < 95 && bgSat < 30)) {
     return rgba;
   }
 
@@ -253,8 +254,9 @@ export function replaceStudioBgWithWhiteRgba(
   let head = 0;
   let tail = 0;
 
-  const HARD_THRESH = bgSat < 28 ? 30 : 58;
-  const SOFT_THRESH = bgSat < 28 ? 46 : 80;
+  const HARD_THRESH = bgSat < 28 ? 32 : 76;
+  const SOFT_THRESH = bgSat < 28 ? 48 : 104;
+  const protectSkin = !(bgColor[0] > bgColor[2] + 25);
 
   const isDarkHairPixel = (p: number): boolean => {
     const r = rgba[p],
@@ -265,39 +267,56 @@ export function replaceStudioBgWithWhiteRgba(
     return pLum < 80 && pSat < 35;
   };
 
+  const isSkinPixel = (p: number): boolean => {
+    if (!protectSkin) return false;
+    const r = rgba[p],
+      g = rgba[p + 1],
+      b = rgba[p + 2];
+    return (
+      r > 95 &&
+      g > 40 &&
+      b > 20 &&
+      r > g &&
+      r > b &&
+      r - g > 15 &&
+      r - b > 22
+    );
+  };
+
+  const bgDist = (p: number): number => {
+    const r = rgba[p],
+      g = rgba[p + 1],
+      b = rgba[p + 2];
+    return Math.min(
+      colorDist(r, g, b, bgL[0], bgL[1], bgL[2]),
+      colorDist(r, g, b, bgR[0], bgR[1], bgR[2])
+    );
+  };
+
   const trySeed = (x: number, y: number) => {
+    if (x < 0 || x >= width || y < 0 || y >= height) return;
     const idx = y * width + x;
     if (visited[idx]) return;
     const p = idx * 4;
-    if (isDarkHairPixel(p)) return;
-    const d = colorDist(
-      rgba[p],
-      rgba[p + 1],
-      rgba[p + 2],
-      bgColor[0],
-      bgColor[1],
-      bgColor[2]
-    );
-    if (d <= HARD_THRESH) {
+    if (isDarkHairPixel(p) || isSkinPixel(p)) return;
+    if (bgDist(p) <= HARD_THRESH) {
       visited[idx] = 1;
       isBg[idx] = 1;
       queue[tail++] = idx;
     }
   };
 
-  // Seed from top edge (plus slight inset in case of 1-2px border) and upper 65% of left/right edges
+  // Seed from top edge (plus inset in case of thin border) and upper 70% of left/right edges
   for (let x = 0; x < width; x++) {
-    trySeed(x, 0);
-    trySeed(x, 1);
-    if (yOff < height) trySeed(x, yOff);
+    for (let sy = 0; sy <= yOff + 2; sy++) {
+      trySeed(x, sy);
+    }
   }
-  const sideMaxY = Math.floor(height * 0.65);
+  const sideMaxY = Math.floor(height * 0.7);
   for (let y = 0; y < sideMaxY; y++) {
-    trySeed(0, y);
-    trySeed(width - 1, y);
-    if (xOff < width) {
-      trySeed(xOff, y);
-      trySeed(width - 1 - xOff, y);
+    for (let sx = 0; sx <= xOff + 2; sx++) {
+      trySeed(sx, y);
+      trySeed(width - 1 - sx, y);
     }
   }
 
@@ -318,17 +337,9 @@ export function replaceStudioBgWithWhiteRgba(
       visited[nIdx] = 1;
 
       const np = nIdx * 4;
-      if (isDarkHairPixel(np)) continue;
-      const d = colorDist(
-        rgba[np],
-        rgba[np + 1],
-        rgba[np + 2],
-        bgColor[0],
-        bgColor[1],
-        bgColor[2]
-      );
+      if (isDarkHairPixel(np) || isSkinPixel(np)) continue;
 
-      if (d <= HARD_THRESH) {
+      if (bgDist(np) <= HARD_THRESH) {
         isBg[nIdx] = 1;
         queue[tail++] = nIdx;
       }
@@ -364,15 +375,8 @@ export function replaceStudioBgWithWhiteRgba(
           }
         }
       }
-      if (touchesBg) {
-        const d = colorDist(
-          out[p],
-          out[p + 1],
-          out[p + 2],
-          bgColor[0],
-          bgColor[1],
-          bgColor[2]
-        );
+      if (touchesBg && !isDarkHairPixel(p) && !isSkinPixel(p)) {
+        const d = bgDist(p);
         if (d <= SOFT_THRESH) {
           const blend = Math.max(0, Math.min(1, (SOFT_THRESH - d) / (SOFT_THRESH - HARD_THRESH + 1)));
           out[p] = Math.round(out[p] + (255 - out[p]) * blend * 0.75);

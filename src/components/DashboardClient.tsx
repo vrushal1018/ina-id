@@ -372,12 +372,11 @@ export default function DashboardClient({
     }
   }, [photoZoom, photoOffsetX, photoOffsetY, previewEmployee]);
 
-  async function handleSavePhotoFraming() {
-    if (!previewEmployee) return;
+  async function savePhotoFraming(target: EmployeeItem): Promise<EmployeeItem | null> {
     setSavingPhoto(true);
     setPhotoSavedMsg("");
     try {
-      const res = await fetch(`/api/employees/${previewEmployee.id}/photo`, {
+      const res = await fetch(`/api/employees/${target.id}/photo`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -388,18 +387,59 @@ export default function DashboardClient({
       });
       const data = await res.json();
       if (res.ok && data.employee) {
-        setPreviewEmployee(data.employee);
         setEmployees((prev) =>
           prev.map((e) => (e.id === data.employee.id ? data.employee : e))
         );
-        if (selectedBatchId) {
+        if (selectedBatchId && !viewAllMode) {
           fetchBatchDetails(selectedBatchId);
         }
-        setPhotoSavedMsg("Saved!");
+        return data.employee as EmployeeItem;
       }
+      return null;
     } finally {
       setSavingPhoto(false);
     }
+  }
+
+  async function handleSavePhotoFraming() {
+    if (!previewEmployee) return;
+    const updated = await savePhotoFraming(previewEmployee);
+    if (updated) {
+      setPreviewEmployee(updated);
+      setPhotoSavedMsg("Saved!");
+    }
+  }
+
+  function hasUnsavedPhotoChanges(emp: EmployeeItem): boolean {
+    const baseZoom = emp.photo_zoom ?? 1;
+    const baseX = emp.photo_offset_x ?? 0;
+    const baseY = emp.photo_offset_y ?? 0;
+    return (
+      Math.abs(photoZoom - baseZoom) > 0.001 ||
+      Math.abs(photoOffsetX - baseX) > 0.05 ||
+      Math.abs(photoOffsetY - baseY) > 0.05
+    );
+  }
+
+  async function navigatePreview(direction: -1 | 1) {
+    if (!previewEmployee || savingPhoto) return;
+    const list = filteredEmployees.length > 0 ? filteredEmployees : employees;
+    const currentIdx = list.findIndex((e) => e.id === previewEmployee.id);
+    if (currentIdx === -1) return;
+    const nextIdx = currentIdx + direction;
+    if (nextIdx < 0 || nextIdx >= list.length) return;
+
+    if (hasUnsavedPhotoChanges(previewEmployee)) {
+      await savePhotoFraming(previewEmployee);
+    }
+    openPreview(list[nextIdx]);
+  }
+
+  async function handleClosePreview() {
+    if (previewEmployee && hasUnsavedPhotoChanges(previewEmployee) && !savingPhoto) {
+      await savePhotoFraming(previewEmployee);
+    }
+    setPreviewEmployee(null);
   }
 
   async function handleDeleteBatch(batchId: string) {
@@ -1048,6 +1088,36 @@ export default function DashboardClient({
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                {(() => {
+                  const list =
+                    filteredEmployees.length > 0 ? filteredEmployees : employees;
+                  const idx = list.findIndex((e) => e.id === previewEmployee.id);
+                  return (
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-1.5 py-1">
+                      <button
+                        type="button"
+                        onClick={() => navigatePreview(-1)}
+                        disabled={idx <= 0 || savingPhoto}
+                        title="Previous Card (auto-saves photo changes)"
+                        className="p-1 rounded text-slate-600 hover:bg-white hover:text-slate-900 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="text-[11px] font-semibold text-slate-600 px-1 tabular-nums">
+                        {idx >= 0 ? `${idx + 1} / ${list.length}` : "-"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => navigatePreview(1)}
+                        disabled={idx === -1 || idx >= list.length - 1 || savingPhoto}
+                        title="Next Card (auto-saves photo changes)"
+                        className="p-1 rounded text-slate-600 hover:bg-white hover:text-slate-900 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition"
+                      >
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })()}
                 {(previewEmployee.employee_id || previewEmployee.name) && (
                   <a
                     href={`/api/employees/${previewEmployee.id}/pdf`}
@@ -1058,7 +1128,8 @@ export default function DashboardClient({
                   </a>
                 )}
                 <button
-                  onClick={() => setPreviewEmployee(null)}
+                  onClick={handleClosePreview}
+                  disabled={savingPhoto}
                   className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
                 >
                   <X className="h-4 w-4" />
