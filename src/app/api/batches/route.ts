@@ -1,4 +1,4 @@
-import crypto from "node:crypto";
+     import crypto from "node:crypto";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
@@ -133,14 +133,7 @@ export async function POST(req: Request) {
           row.employee_id
         );
 
-        if (!matchedPhoto) {
-          errors.push({
-            field: "photo_filename",
-            message: row.photo_filename
-              ? `Photo "${row.photo_filename}" was not found in the Excel or uploaded ZIP`
-              : `No embedded photo in Excel or matching image in ZIP for EMPCODE "${row.employee_id}"`,
-          });
-        } else {
+        if (matchedPhoto) {
           photoStorageKey = `batches/${batchId}/photos/${safeEmpId}${matchedPhoto.ext}`;
           await savePrivateFile(photoStorageKey, matchedPhoto.buffer);
           if (!resolvedPhotoName) {

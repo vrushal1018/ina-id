@@ -434,13 +434,13 @@ export function renderIdCardHtml(
           <div class="field-row">
             <span class="field-label">Name</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.name)}</span>
+            <span class="field-value">${escapeHtml(employee.name || "-")}</span>
           </div>
 
           <div class="field-row">
             <span class="field-label">Date of birth</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.dob)}</span>
+            <span class="field-value">${escapeHtml(employee.dob || "-")}</span>
           </div>
 
           <div class="field-row">
@@ -452,13 +452,13 @@ export function renderIdCardHtml(
           <div class="field-row">
             <span class="field-label">Date of joining</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.doj)}</span>
+            <span class="field-value">${escapeHtml(employee.doj || "-")}</span>
           </div>
 
           <div class="field-row">
             <span class="field-label">Designation</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.designation)}</span>
+            <span class="field-value">${escapeHtml(employee.designation || "-")}</span>
           </div>
 
           <div class="field-row">
@@ -470,19 +470,19 @@ export function renderIdCardHtml(
           <div class="field-row">
             <span class="field-label">Emergency no.</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.emergency_contact)}</span>
+            <span class="field-value">${escapeHtml(employee.emergency_contact || "-")}</span>
           </div>
 
           <div class="field-row">
             <span class="field-label">Employee ID</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.employee_id)}</span>
+            <span class="field-value">${escapeHtml(employee.employee_id || "-")}</span>
           </div>
 
           <div class="field-row">
             <span class="field-label">Blood group</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.blood_group)}</span>
+            <span class="field-value">${escapeHtml(employee.blood_group || "-")}</span>
           </div>
         </div>
 

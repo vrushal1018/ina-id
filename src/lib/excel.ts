@@ -431,49 +431,24 @@ export async function parseAndValidateExcel(
 
     const errors: ValidationErrorItem[] = [];
 
-    const baseCheck = rowSchema.safeParse({
-      employee_id,
-      name,
-      designation,
-      uid,
-      emergency_contact,
-    });
-    if (!baseCheck.success) {
-      for (const issue of baseCheck.error.issues) {
-        errors.push({
-          field: String(issue.path[0] || "row"),
-          message: issue.message,
-        });
-      }
+    // Every non-empty employee row is fetched and eligible for ID card generation,
+    // even if some fields (e.g. PHONE NO, ADHAARNO, DOB, DOJ, BLOODGROUP) are missing.
+    if (!employee_id && !name) {
+      errors.push({
+        field: "employee_id",
+        message: "Both EMPCODE and EMPLOYEE NAME are blank",
+      });
     }
 
     if (employee_id) {
       const normalizedId = employee_id.toUpperCase();
-      if (seenIds.has(normalizedId)) {
-        errors.push({
-          field: "employee_id",
-          message: `Duplicate EMPCODE "${employee_id}" (first seen at row ${seenIds.get(normalizedId)})`,
-        });
-      } else {
+      if (!seenIds.has(normalizedId)) {
         seenIds.set(normalizedId, rowNumber);
       }
     }
 
-    const dobParsed = parseDateValue(dobRaw);
-    if (!dobParsed.valid) {
-      errors.push({
-        field: "dob",
-        message: "DOB must be a valid date",
-      });
-    }
-
-    const dojParsed = parseDateValue(dojRaw);
-    if (!dojParsed.valid) {
-      errors.push({
-        field: "doj",
-        message: "DOJ must be a valid date",
-      });
-    }
+    const dobParsed = dobRaw ? parseDateValue(dobRaw) : { value: "", valid: true };
+    const dojParsed = dojRaw ? parseDateValue(dojRaw) : { value: "", valid: true };
 
     // Gender is optional if the sheet does not include a GENDER column
     let normalizedGender = "";
@@ -481,33 +456,19 @@ export async function parseAndValidateExcel(
       const matchedGender = ALLOWED_GENDERS.find(
         (g) => g.toLowerCase() === genderRaw.toLowerCase()
       );
-      if (!matchedGender) {
-        errors.push({
-          field: "gender",
-          message: `Gender must be one of: ${ALLOWED_GENDERS.join(", ")}`,
-        });
-        normalizedGender = genderRaw;
-      } else {
-        normalizedGender = matchedGender;
-      }
+      normalizedGender = matchedGender || genderRaw;
     }
 
     const bgKey = bloodGroupRaw.toUpperCase().replace(/[^A-Z+-]/g, "");
     const matchedBg = BLOOD_GROUP_MAP[bgKey];
-    if (!matchedBg) {
-      errors.push({
-        field: "blood_group",
-        message: `Blood group "${bloodGroupRaw}" is invalid (e.g. AB POSITIVE, O+, A-)`,
-      });
-    }
 
     parsedRows.push({
       rowNumber,
       employee_id,
       name,
-      dob: dobParsed.value,
+      dob: dobParsed.valid ? dobParsed.value : cellToString(dobRaw),
       gender: normalizedGender,
-      doj: dojParsed.value,
+      doj: dojParsed.valid ? dojParsed.value : cellToString(dojRaw),
       designation,
       uid,
       emergency_contact,
