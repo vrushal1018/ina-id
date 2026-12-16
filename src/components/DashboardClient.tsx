@@ -442,6 +442,30 @@ export default function DashboardClient({
     setPreviewEmployee(null);
   }
 
+  const previewKeyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  previewKeyHandlerRef.current = (e: KeyboardEvent) => {
+    if (!previewEmployee) return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      void navigatePreview(-1);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      void navigatePreview(1);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      void handleClosePreview();
+    }
+  };
+
+  useEffect(() => {
+    if (!previewEmployee) return;
+    const onKeyDown = (e: KeyboardEvent) => previewKeyHandlerRef.current(e);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [previewEmployee]);
+
   async function handleDeleteBatch(batchId: string) {
     if (!confirm("Delete this batch and all its private photos and PDFs?")) {
       return;
@@ -1140,9 +1164,14 @@ export default function DashboardClient({
               <iframe
                 ref={previewIframeRef}
                 src={`/api/employees/${previewEmployee.id}/preview?v=${previewVersion}`}
-                onLoad={() =>
-                  applyLivePhotoTransform(photoZoom, photoOffsetX, photoOffsetY)
-                }
+                onLoad={() => {
+                  applyLivePhotoTransform(photoZoom, photoOffsetX, photoOffsetY);
+                  const doc = previewIframeRef.current?.contentDocument;
+                  if (doc) {
+                    doc.onkeydown = (e: KeyboardEvent) =>
+                      previewKeyHandlerRef.current(e);
+                  }
+                }}
                 title="ID Card Preview"
                 className="w-full h-[410px] rounded-lg border-0 bg-transparent"
               />
