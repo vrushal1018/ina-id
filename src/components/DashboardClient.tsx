@@ -137,7 +137,7 @@ export default function DashboardClient({
   const [previewEmployee, setPreviewEmployee] = useState<EmployeeItem | null>(
     null
   );
-  const [photoZoom, setPhotoZoom] = useState(1.05);
+  const [photoZoom, setPhotoZoom] = useState(1);
   const [photoOffsetX, setPhotoOffsetX] = useState(0);
   const [photoOffsetY, setPhotoOffsetY] = useState(0);
   const [savingPhoto, setSavingPhoto] = useState(false);
@@ -300,7 +300,7 @@ export default function DashboardClient({
 
   function openPreview(emp: EmployeeItem) {
     setPreviewEmployee(emp);
-    setPhotoZoom(emp.photo_zoom ?? 1.05);
+    setPhotoZoom(emp.photo_zoom ?? 1);
     setPhotoOffsetX(emp.photo_offset_x ?? 0);
     setPhotoOffsetY(emp.photo_offset_y ?? 0);
     setPhotoSavedMsg("");
@@ -1114,7 +1114,7 @@ export default function DashboardClient({
                     <button
                       type="button"
                       onClick={() => {
-                        setPhotoZoom(1.05);
+                        setPhotoZoom(1);
                         setPhotoOffsetX(0);
                         setPhotoOffsetY(0);
                       }}
@@ -1145,7 +1145,7 @@ export default function DashboardClient({
                     <button
                       type="button"
                       onClick={() =>
-                        setPhotoZoom((z) => Math.max(0.85, Number((z - 0.05).toFixed(2))))
+                        setPhotoZoom((z) => Math.max(0.8, Number((z - 0.05).toFixed(2))))
                       }
                       className="p-1 rounded border border-slate-300 bg-white hover:bg-slate-100 cursor-pointer"
                       title="Zoom Out"
@@ -1154,8 +1154,8 @@ export default function DashboardClient({
                     </button>
                     <input
                       type="range"
-                      min={0.85}
-                      max={2.0}
+                      min={0.8}
+                      max={2.5}
                       step={0.05}
                       value={photoZoom}
                       onChange={(e) => setPhotoZoom(Number(e.target.value))}
@@ -1164,7 +1164,7 @@ export default function DashboardClient({
                     <button
                       type="button"
                       onClick={() =>
-                        setPhotoZoom((z) => Math.min(2.0, Number((z + 0.05).toFixed(2))))
+                        setPhotoZoom((z) => Math.min(2.5, Number((z + 0.05).toFixed(2))))
                       }
                       className="p-1 rounded border border-slate-300 bg-white hover:bg-slate-100 cursor-pointer"
                       title="Zoom In"

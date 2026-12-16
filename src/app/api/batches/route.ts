@@ -215,7 +215,7 @@ export async function POST(req: Request) {
           blood_group: row.blood_group,
           photo_filename: resolvedPhotoName,
           photo_storage_key: photoStorageKey,
-          photo_zoom: 1.05,
+          photo_zoom: 1,
           photo_offset_x: 0,
           photo_offset_y: 0,
           office_id: row.office_id,

@@ -62,7 +62,7 @@ const INA_MARK_SVG = (fill: string) => `
 `;
 
 function renderCardPairMarkup(employee: CardEmployeeData): string {
-  const zoom = employee.photoZoom ?? 1.05;
+  const zoom = employee.photoZoom ?? 1;
   const offsetX = employee.photoOffsetX ?? 0;
   const offsetY = employee.photoOffsetY ?? 0;
 
@@ -343,8 +343,8 @@ function renderIdCardDocument(
     .photo-img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
-      object-position: center 25%;
+      object-fit: contain;
+      object-position: center center;
       image-rendering: auto;
       display: block;
       transition: transform 0.08s ease-out;

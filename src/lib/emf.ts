@@ -1,8 +1,6 @@
 import zlib from "node:zlib";
 import {
-  centerHeadshotAfterWhiteBg,
   enhancePortraitForPrintRgba,
-  rectifyScannedPhotoRgba,
   replaceStudioBgWithWhiteRgba,
 } from "@/lib/photo-bg";
 
@@ -158,22 +156,8 @@ function centerSubjectHorizontally(
 }
 
 function encodeRgbaToPng(width: number, height: number, rgba: Buffer): Buffer {
-  const rectified = rectifyScannedPhotoRgba(width, height, rgba);
-  const whiteBg = replaceStudioBgWithWhiteRgba(
-    rectified.width,
-    rectified.height,
-    rectified.rgba
-  );
-  const centered = centerHeadshotAfterWhiteBg(
-    rectified.width,
-    rectified.height,
-    whiteBg
-  );
-  const enhanced = enhancePortraitForPrintRgba(
-    centered.width,
-    centered.height,
-    centered.rgba
-  );
+  const whiteBg = replaceStudioBgWithWhiteRgba(width, height, rgba);
+  const enhanced = enhancePortraitForPrintRgba(width, height, whiteBg);
   width = enhanced.width;
   height = enhanced.height;
   rgba = enhanced.rgba;

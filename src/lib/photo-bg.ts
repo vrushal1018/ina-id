@@ -745,15 +745,10 @@ export function convertImageToWhiteBgPng(
         parsed.height,
         Buffer.from(parsed.data)
       );
-      const centered = centerHeadshotAfterWhiteBg(
+      const enhanced = enhancePortraitForPrintRgba(
         parsed.width,
         parsed.height,
         whiteRgba
-      );
-      const enhanced = enhancePortraitForPrintRgba(
-        centered.width,
-        centered.height,
-        centered.rgba
       );
       const outPng = new PNG({
         width: enhanced.width,
@@ -770,15 +765,10 @@ export function convertImageToWhiteBgPng(
         decoded.height,
         Buffer.from(decoded.data)
       );
-      const centered = centerHeadshotAfterWhiteBg(
+      const enhanced = enhancePortraitForPrintRgba(
         decoded.width,
         decoded.height,
         whiteRgba
-      );
-      const enhanced = enhancePortraitForPrintRgba(
-        centered.width,
-        centered.height,
-        centered.rgba
       );
       const png = new PNG({ width: enhanced.width, height: enhanced.height });
       png.data = enhanced.rgba;

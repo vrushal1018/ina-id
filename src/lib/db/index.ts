@@ -136,7 +136,7 @@ export function getDb(): DatabaseSync {
       blood_group TEXT NOT NULL DEFAULT '',
       photo_filename TEXT NOT NULL DEFAULT '',
       photo_storage_key TEXT,
-      photo_zoom REAL NOT NULL DEFAULT 1.05,
+      photo_zoom REAL NOT NULL DEFAULT 1,
       photo_offset_x REAL NOT NULL DEFAULT 0,
       photo_offset_y REAL NOT NULL DEFAULT 0,
       office_id TEXT NOT NULL DEFAULT 'mumbai-hq',
