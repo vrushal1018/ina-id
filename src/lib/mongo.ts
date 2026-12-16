@@ -13,7 +13,10 @@ async function getClient(): Promise<MongoClient> {
       maxPoolSize: 10,
       serverSelectionTimeoutMS: 10000,
     });
-    globalThis.__inaMongoClientPromise = client.connect();
+    globalThis.__inaMongoClientPromise = client.connect().catch((err) => {
+      globalThis.__inaMongoClientPromise = undefined;
+      throw err;
+    });
   }
   return globalThis.__inaMongoClientPromise;
 }
