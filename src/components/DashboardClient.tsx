@@ -28,6 +28,7 @@ import {
   RotateCcw,
   Check,
   MapPin,
+  Sparkles,
 } from "lucide-react";
 import { OFFICE_LOCATIONS, DEFAULT_OFFICE_ID } from "@/lib/offices";
 
@@ -135,6 +136,8 @@ export default function DashboardClient({
   const [photoOffsetX, setPhotoOffsetX] = useState(0);
   const [photoOffsetY, setPhotoOffsetY] = useState(0);
   const [savingPhoto, setSavingPhoto] = useState(false);
+  const [enhancingPhoto, setEnhancingPhoto] = useState(false);
+  const [enhancingBatch, setEnhancingBatch] = useState(false);
   const [photoSavedMsg, setPhotoSavedMsg] = useState("");
   const [updatingOffice, setUpdatingOffice] = useState(false);
   const [previewVersion, setPreviewVersion] = useState(0);
@@ -344,6 +347,65 @@ export default function DashboardClient({
       }
     } finally {
       setSavingPhoto(false);
+    }
+  }
+
+  async function handleBatchGeminiEnhance() {
+    if (!activeBatch) return;
+    setEnhancingBatch(true);
+    setActionError("");
+    try {
+      const res = await fetch(`/api/batches/${activeBatch.id}/enhance`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setActionError(data.error || "Gemini batch enhancement failed.");
+        return;
+      }
+      setActiveBatch(data.batch);
+      setEmployees(data.employees || []);
+      setBatches((prev) =>
+        prev.map((b) => (b.id === data.batch.id ? data.batch : b))
+      );
+      setPreviewVersion((v) => v + 1);
+    } catch {
+      setActionError("Network error during Gemini AI enhancement.");
+    } finally {
+      setEnhancingBatch(false);
+    }
+  }
+
+  async function handleEmployeeGeminiEnhance() {
+    if (!previewEmployee) return;
+    setEnhancingPhoto(true);
+    setPhotoSavedMsg("");
+    try {
+      const res = await fetch(
+        `/api/employees/${previewEmployee.id}/enhance`,
+        { method: "POST" }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setPhotoSavedMsg(data.error || "AI enhance failed");
+        return;
+      }
+      if (data.employee) {
+        setPreviewEmployee(data.employee);
+        setPhotoZoom(data.employee.photo_zoom ?? 1.0);
+        setPhotoOffsetX(data.employee.photo_offset_x ?? 0);
+        setPhotoOffsetY(data.employee.photo_offset_y ?? 0);
+        setEmployees((prev) =>
+          prev.map((e) => (e.id === data.employee.id ? data.employee : e))
+        );
+        setPreviewVersion((v) => v + 1);
+        if (selectedBatchId) {
+          fetchBatchDetails(selectedBatchId);
+        }
+        setPhotoSavedMsg("HD Enhanced!");
+      }
+    } finally {
+      setEnhancingPhoto(false);
     }
   }
 
@@ -607,6 +669,21 @@ export default function DashboardClient({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      onClick={handleBatchGeminiEnhance}
+                      disabled={enhancingBatch || generating}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white px-3.5 py-2 text-xs font-semibold transition cursor-pointer"
+                    >
+                      {enhancingBatch ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5" />
+                      )}
+                      {enhancingBatch
+                        ? "Enhancing Photos..."
+                        : "AI HD Enhance All"}
+                    </button>
+
                     {activeBatch.valid_records > 0 &&
                       activeBatch.status !== "completed" && (
                         <button
@@ -953,6 +1030,19 @@ export default function DashboardClient({
                         {photoSavedMsg}
                       </span>
                     )}
+                    <button
+                      type="button"
+                      onClick={handleEmployeeGeminiEnhance}
+                      disabled={enhancingPhoto || savingPhoto}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white px-3 py-1 text-[11px] font-semibold cursor-pointer"
+                    >
+                      {enhancingPhoto ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3 w-3" />
+                      )}
+                      {enhancingPhoto ? "Enhancing..." : "AI HD Auto-Fit"}
+                    </button>
                     <button
                       type="button"
                       onClick={() => {

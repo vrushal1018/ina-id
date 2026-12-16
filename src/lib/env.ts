@@ -17,4 +17,6 @@ export const env = {
     process.env.STORAGE_DIR || (isVercel ? "/tmp/ina-storage" : "./storage")
   ),
   CHROME_EXECUTABLE_PATH: process.env.CHROME_EXECUTABLE_PATH || "",
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
+  GEMINI_IMAGE_MODEL: process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image",
 };
