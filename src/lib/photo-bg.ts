@@ -374,6 +374,60 @@ export function replaceStudioBgWithWhiteRgba(
   return out;
 }
 
+/**
+ * Centers a portrait headshot horizontally on a white background by computing the
+ * foreground (non-white) horizontal centroid in the upper-middle 12%..72% band and
+ * trimming/padding symmetrically so the person is centered in the card photo box.
+ */
+export function centerHeadshotAfterWhiteBg(
+  width: number,
+  height: number,
+  rgba: Buffer
+): { width: number; height: number; rgba: Buffer } {
+  if (width < 40 || height < 40) return { width, height, rgba };
+
+  const yStart = Math.floor(height * 0.12);
+  const yEnd = Math.floor(height * 0.72);
+  let fgCount = 0;
+  let sumX = 0;
+
+  for (let y = yStart; y < yEnd; y++) {
+    for (let x = 0; x < width; x++) {
+      const p = (y * width + x) * 4;
+      const isWhite = rgba[p] > 238 && rgba[p + 1] > 238 && rgba[p + 2] > 238;
+      if (!isWhite) {
+        fgCount++;
+        sumX += x;
+      }
+    }
+  }
+
+  if (fgCount < 40) return { width, height, rgba };
+
+  const cx = sumX / fgCount;
+  const mid = width / 2;
+  const shift = cx - mid;
+
+  if (Math.abs(shift) < width * 0.03) {
+    return { width, height, rgba };
+  }
+
+  // Trim excess from the side opposite the shift (capped at 14% to never clip shoulders/ears)
+  const maxTrim = Math.floor(width * 0.14);
+  const trim = Math.min(Math.round(Math.abs(shift) * 1.5), maxTrim);
+  const left = shift > 0 ? trim : 0;
+  const right = shift < 0 ? width - 1 - trim : width - 1;
+  const newW = right - left + 1;
+  if (newW < 36 || newW === width) return { width, height, rgba };
+
+  const out = Buffer.alloc(newW * height * 4);
+  for (let y = 0; y < height; y++) {
+    const srcStart = (y * width + left) * 4;
+    rgba.copy(out, y * newW * 4, srcStart, srcStart + newW * 4);
+  }
+  return { width: newW, height, rgba: out };
+}
+
 function clampByte(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
 }
@@ -640,10 +694,15 @@ export function convertImageToWhiteBgPng(
         parsed.height,
         Buffer.from(parsed.data)
       );
-      const enhanced = enhancePortraitForPrintRgba(
+      const centered = centerHeadshotAfterWhiteBg(
         parsed.width,
         parsed.height,
         whiteRgba
+      );
+      const enhanced = enhancePortraitForPrintRgba(
+        centered.width,
+        centered.height,
+        centered.rgba
       );
       const outPng = new PNG({
         width: enhanced.width,
@@ -660,10 +719,15 @@ export function convertImageToWhiteBgPng(
         decoded.height,
         Buffer.from(decoded.data)
       );
-      const enhanced = enhancePortraitForPrintRgba(
+      const centered = centerHeadshotAfterWhiteBg(
         decoded.width,
         decoded.height,
         whiteRgba
+      );
+      const enhanced = enhancePortraitForPrintRgba(
+        centered.width,
+        centered.height,
+        centered.rgba
       );
       const png = new PNG({ width: enhanced.width, height: enhanced.height });
       png.data = enhanced.rgba;

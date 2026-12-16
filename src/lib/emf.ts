@@ -1,5 +1,6 @@
 import zlib from "node:zlib";
 import {
+  centerHeadshotAfterWhiteBg,
   enhancePortraitForPrintRgba,
   rectifyScannedPhotoRgba,
   replaceStudioBgWithWhiteRgba,
@@ -163,10 +164,15 @@ function encodeRgbaToPng(width: number, height: number, rgba: Buffer): Buffer {
     rectified.height,
     rectified.rgba
   );
-  const enhanced = enhancePortraitForPrintRgba(
+  const centered = centerHeadshotAfterWhiteBg(
     rectified.width,
     rectified.height,
     whiteBg
+  );
+  const enhanced = enhancePortraitForPrintRgba(
+    centered.width,
+    centered.height,
+    centered.rgba
   );
   width = enhanced.width;
   height = enhanced.height;
