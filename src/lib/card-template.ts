@@ -61,11 +61,7 @@ const INA_MARK_SVG = (fill: string) => `
 </svg>
 `;
 
-export function renderIdCardHtml(
-  employee: CardEmployeeData,
-  options?: { forPreview?: boolean }
-): string {
-  const forPreview = options?.forPreview ?? false;
+function renderCardPairMarkup(employee: CardEmployeeData): string {
   const zoom = employee.photoZoom ?? 1.05;
   const offsetX = employee.photoOffsetX ?? 0;
   const offsetY = employee.photoOffsetY ?? 0;
@@ -81,11 +77,156 @@ export function renderIdCardHtml(
     "<br />"
   );
 
+  return `
+    <!-- PAGE 1: FRONT -->
+    <div class="card-page">
+      <div class="front-header">
+        <div class="photo-frame">
+          <div class="photo-box">
+            ${photoBlock}
+          </div>
+        </div>
+
+        <div class="header-brand">
+          ${getWhiteLogoHtml()}
+          <div class="form-title">FORM-X</div>
+          <div class="form-sub">See Rule 57</div>
+        </div>
+      </div>
+
+      <div class="front-body">
+        <div class="front-watermark">${INA_MARK_SVG("#E7F3FA")}</div>
+
+        <div class="details-table">
+          <div class="field-row">
+            <span class="field-label">Name</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.name || "-")}</span>
+          </div>
+
+          <div class="field-row">
+            <span class="field-label">Date of birth</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.dob || "-")}</span>
+          </div>
+
+          <div class="field-row">
+            <span class="field-label">Gender</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.gender || "-")}</span>
+          </div>
+
+          <div class="field-row">
+            <span class="field-label">Date of joining</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.doj || "-")}</span>
+          </div>
+
+          <div class="field-row">
+            <span class="field-label">Designation</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.designation || "-")}</span>
+          </div>
+
+          <div class="field-row">
+            <span class="field-label">UID</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.uid || "-")}</span>
+          </div>
+
+          <div class="field-row">
+            <span class="field-label">Emergency no.</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.emergency_contact || "-")}</span>
+          </div>
+
+          <div class="field-row">
+            <span class="field-label">Employee ID</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.employee_id || "-")}</span>
+          </div>
+
+          <div class="field-row">
+            <span class="field-label">Blood group</span>
+            <span class="field-colon">:</span>
+            <span class="field-value">${escapeHtml(employee.blood_group || "-")}</span>
+          </div>
+        </div>
+
+        <div class="signatories">
+          <div class="sig-block">
+            <div class="sig-line"></div>
+            <div class="sig-label">Employee<br />signature</div>
+          </div>
+
+          <div class="sig-block">
+            ${getStampHtml()}
+            <div class="sig-line"></div>
+            <div class="sig-label">Authorised<br />signatory</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="front-footer"></div>
+    </div>
+
+    <!-- PAGE 2: REVERSE -->
+    <div class="card-page back-page">
+      <div class="back-watermark">${INA_MARK_SVG("rgba(255,255,255,0.08)")}</div>
+
+      <div class="back-inner">
+        <div class="back-title-row">
+          <div class="back-title-icon">${INA_MARK_SVG("#FFFFFF")}</div>
+          <h2 class="back-heading">Instructions</h2>
+        </div>
+
+        <ol class="instructions-list">
+          <li>This badge relates only to the identity of the person described</li>
+          <li>For security and verification purposes, this badge must be brought while entering the premises and produced on demand by security staff or an authorised officer of the company.</li>
+          <li>Loss or theft of badge has to be immediately reported to issuing authority in writing.</li>
+          <li>The charge will be levied for the replacement for the badge.</li>
+          <li>This badge is non-transferable and must be surrendered immediately.</li>
+        </ol>
+
+        <div class="back-divider"></div>
+
+        <div class="company-name">Ina TechFM Global Solution Pvt. Ltd.</div>
+        <div class="company-address">${addressHtml}</div>
+        <div class="company-phone">Phone: +91 9326906715</div>
+      </div>
+    </div>`;
+}
+
+export function renderCombinedIdCardsHtml(
+  employees: CardEmployeeData[],
+  title = "Ina TechFM — Combined Printable ID Cards"
+): string {
+  const cardsMarkup = employees.map(renderCardPairMarkup).join("\n");
+  return renderIdCardDocument(title, cardsMarkup, false);
+}
+
+export function renderIdCardHtml(
+  employee: CardEmployeeData,
+  options?: { forPreview?: boolean }
+): string {
+  const forPreview = options?.forPreview ?? false;
+  return renderIdCardDocument(
+    `${employee.employee_id} - ${employee.name}`,
+    renderCardPairMarkup(employee),
+    forPreview
+  );
+}
+
+function renderIdCardDocument(
+  title: string,
+  cardsMarkup: string,
+  forPreview: boolean
+): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>${escapeHtml(employee.employee_id)} - ${escapeHtml(employee.name)}</title>
+  <title>${escapeHtml(title)}</title>
   <style>
     @page {
       size: 55mm 85mm;
@@ -411,123 +552,7 @@ export function renderIdCardHtml(
 </head>
 <body>
   <div class="cards-wrapper">
-    <!-- PAGE 1: FRONT -->
-    <div class="card-page">
-      <div class="front-header">
-        <div class="photo-frame">
-          <div class="photo-box">
-            ${photoBlock}
-          </div>
-        </div>
-
-        <div class="header-brand">
-          ${getWhiteLogoHtml()}
-          <div class="form-title">FORM-X</div>
-          <div class="form-sub">See Rule 57</div>
-        </div>
-      </div>
-
-      <div class="front-body">
-        <div class="front-watermark">${INA_MARK_SVG("#E7F3FA")}</div>
-
-        <div class="details-table">
-          <div class="field-row">
-            <span class="field-label">Name</span>
-            <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.name || "-")}</span>
-          </div>
-
-          <div class="field-row">
-            <span class="field-label">Date of birth</span>
-            <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.dob || "-")}</span>
-          </div>
-
-          <div class="field-row">
-            <span class="field-label">Gender</span>
-            <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.gender || "-")}</span>
-          </div>
-
-          <div class="field-row">
-            <span class="field-label">Date of joining</span>
-            <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.doj || "-")}</span>
-          </div>
-
-          <div class="field-row">
-            <span class="field-label">Designation</span>
-            <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.designation || "-")}</span>
-          </div>
-
-          <div class="field-row">
-            <span class="field-label">UID</span>
-            <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.uid || "-")}</span>
-          </div>
-
-          <div class="field-row">
-            <span class="field-label">Emergency no.</span>
-            <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.emergency_contact || "-")}</span>
-          </div>
-
-          <div class="field-row">
-            <span class="field-label">Employee ID</span>
-            <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.employee_id || "-")}</span>
-          </div>
-
-          <div class="field-row">
-            <span class="field-label">Blood group</span>
-            <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.blood_group || "-")}</span>
-          </div>
-        </div>
-
-        <div class="signatories">
-          <div class="sig-block">
-            <div class="sig-line"></div>
-            <div class="sig-label">Employee<br />signature</div>
-          </div>
-
-          <div class="sig-block">
-            ${getStampHtml()}
-            <div class="sig-line"></div>
-            <div class="sig-label">Authorised<br />signatory</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="front-footer"></div>
-    </div>
-
-    <!-- PAGE 2: REVERSE -->
-    <div class="card-page back-page">
-      <div class="back-watermark">${INA_MARK_SVG("rgba(255,255,255,0.08)")}</div>
-
-      <div class="back-inner">
-        <div class="back-title-row">
-          <div class="back-title-icon">${INA_MARK_SVG("#FFFFFF")}</div>
-          <h2 class="back-heading">Instructions</h2>
-        </div>
-
-        <ol class="instructions-list">
-          <li>This badge relates only to the identity of the person described</li>
-          <li>For security and verification purposes, this badge must be brought while entering the premises and produced on demand by security staff or an authorised officer of the company.</li>
-          <li>Loss or theft of badge has to be immediately reported to issuing authority in writing.</li>
-          <li>The charge will be levied for the replacement for the badge.</li>
-          <li>This badge is non-transferable and must be surrendered immediately.</li>
-        </ol>
-
-        <div class="back-divider"></div>
-
-        <div class="company-name">Ina TechFM Global Solution Pvt. Ltd.</div>
-        <div class="company-address">${addressHtml}</div>
-        <div class="company-phone">Phone: +91 9326906715</div>
-      </div>
-    </div>
+    ${cardsMarkup}
   </div>
 </body>
 </html>`;

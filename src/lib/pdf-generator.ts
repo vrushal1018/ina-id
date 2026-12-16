@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import { chromium, type Browser } from "playwright-core";
 import { env } from "@/lib/env";
-import { renderIdCardHtml, type CardEmployeeData } from "@/lib/card-template";
+import {
+  renderCombinedIdCardsHtml,
+  renderIdCardHtml,
+  type CardEmployeeData,
+} from "@/lib/card-template";
 
 function findLocalBrowserExecutable(): string | undefined {
   if (env.CHROME_EXECUTABLE_PATH && fs.existsSync(env.CHROME_EXECUTABLE_PATH)) {
@@ -97,4 +101,31 @@ export async function generateEmployeeCardPdf(
   }
 
   return withPdfBrowser(runWithBrowser);
+}
+
+export async function generateCombinedCardsPdf(
+  employees: CardEmployeeData[],
+  title?: string
+): Promise<Buffer> {
+  return withPdfBrowser(async (browser) => {
+    const context = await browser.newContext({
+      viewport: { width: 416, height: 643 },
+      deviceScaleFactor: 2,
+    });
+    const page = await context.newPage();
+    try {
+      const html = renderCombinedIdCardsHtml(employees, title);
+      await page.setContent(html, { waitUntil: "load" });
+      const pdfBytes = await page.pdf({
+        width: "55mm",
+        height: "85mm",
+        printBackground: true,
+        margin: { top: "0mm", right: "0mm", bottom: "0mm", left: "0mm" },
+        preferCSSPageSize: true,
+      });
+      return Buffer.from(pdfBytes);
+    } finally {
+      await context.close();
+    }
+  });
 }

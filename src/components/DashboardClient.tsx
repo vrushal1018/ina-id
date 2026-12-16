@@ -112,6 +112,7 @@ export default function DashboardClient({
   const router = useRouter();
   const [batches, setBatches] = useState<BatchItem[]>(initialBatches);
   const [selectedLocation, setSelectedLocation] = useState<string>("all");
+  const [viewAllMode, setViewAllMode] = useState<boolean>(false);
   const [selectedBatchId, setSelectedBatchId] = useState<string | null>(
     initialBatches[0]?.id ?? null
   );
@@ -162,16 +163,33 @@ export default function DashboardClient({
     }
   }, []);
 
+  const fetchAllEmployees = useCallback(async () => {
+    setLoadingBatch(true);
+    setActionError("");
+    try {
+      const res = await fetch("/api/employees");
+      if (!res.ok) return;
+      const data = await res.json();
+      setActiveBatch(null);
+      setEmployees(data.employees || []);
+    } finally {
+      setLoadingBatch(false);
+    }
+  }, []);
+
   useEffect(() => {
-    if (selectedBatchId) {
+    if (viewAllMode) {
+      fetchAllEmployees();
+    } else if (selectedBatchId) {
       fetchBatchDetails(selectedBatchId);
     } else {
       setActiveBatch(null);
       setEmployees([]);
     }
-  }, [selectedBatchId, fetchBatchDetails]);
+  }, [viewAllMode, selectedBatchId, fetchBatchDetails, fetchAllEmployees]);
 
   useEffect(() => {
+    if (viewAllMode) return;
     const visible =
       selectedLocation === "all"
         ? batches
@@ -183,7 +201,7 @@ export default function DashboardClient({
     } else if (!visible.some((b) => b.id === selectedBatchId)) {
       setSelectedBatchId(visible[0].id);
     }
-  }, [selectedLocation, batches, selectedBatchId]);
+  }, [viewAllMode, selectedLocation, batches, selectedBatchId]);
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -566,15 +584,15 @@ export default function DashboardClient({
                     type="button"
                     onClick={() => {
                       setSelectedLocation("all");
-                      if (batches[0]) setSelectedBatchId(batches[0].id);
+                      setViewAllMode(true);
                     }}
                     className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                      selectedLocation === "all"
+                      selectedLocation === "all" && viewAllMode
                         ? "bg-[#0089C7] text-white"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                     }`}
                   >
-                    All ({batches.length})
+                    All Entries ({batches.reduce((s, b) => s + b.total_records, 0)})
                   </button>
                   {OFFICE_LOCATIONS.filter((o) =>
                     locationCounts.has(o.id)
@@ -583,6 +601,7 @@ export default function DashboardClient({
                       key={office.id}
                       type="button"
                       onClick={() => {
+                        setViewAllMode(false);
                         setSelectedLocation(office.id);
                         const first = batches.find(
                           (b) =>
@@ -616,9 +635,12 @@ export default function DashboardClient({
                   return (
                     <div
                       key={b.id}
-                      onClick={() => setSelectedBatchId(b.id)}
+                      onClick={() => {
+                        setViewAllMode(false);
+                        setSelectedBatchId(b.id);
+                      }}
                       className={`px-4 py-3 cursor-pointer transition flex items-start justify-between gap-2 ${
-                        isSelected
+                        !viewAllMode && isSelected
                           ? "bg-sky-50/80 border-l-4 border-l-[#0089C7]"
                           : "hover:bg-slate-50"
                       }`}
@@ -664,9 +686,9 @@ export default function DashboardClient({
           </section>
         </div>
 
-        {/* Right Column: Active Batch Details */}
+        {/* Right Column: Active Batch Details or All Total Entries */}
         <div className="lg:col-span-8 space-y-5">
-          {!activeBatch ? (
+          {!activeBatch && !viewAllMode ? (
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-12 text-center">
               <FileText className="h-10 w-10 text-slate-300 mx-auto mb-3" />
               <h3 className="text-sm font-semibold text-slate-800">
@@ -682,128 +704,162 @@ export default function DashboardClient({
             <>
               {/* Batch Header & Summary */}
               <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <div className="flex items-center gap-2.5">
+                {viewAllMode ? (
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
                       <h2 className="text-base font-bold text-slate-900">
-                        {activeBatch.batch_name}
+                        All Total Entries ({employees.length})
                       </h2>
-                      <StatusBadge status={activeBatch.status} />
+                      <p className="text-xs text-slate-500 mt-1">
+                        Showing all employee ID card entries across {batches.length} batch(es).
+                      </p>
                     </div>
-                    <p className="text-xs text-slate-500 mt-1" suppressHydrationWarning>
-                      Source: {activeBatch.source_file_name} • Uploaded by{" "}
-                      {activeBatch.uploaded_by_name || "Admin"} on{" "}
-                      {formatTimestamp(activeBatch.created_at)}
-                    </p>
+                    {employees.length > 0 && (
+                      <a
+                        href="/api/employees/combined-pdf"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#0089C7] hover:bg-[#0074aa] text-white px-3.5 py-2 text-xs font-semibold transition"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        Download Combined Printable PDF ({employees.length})
+                      </a>
+                    )}
                   </div>
+                ) : (
+                  activeBatch && (
+                    <>
+                      <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div>
+                          <div className="flex items-center gap-2.5">
+                            <h2 className="text-base font-bold text-slate-900">
+                              {activeBatch.batch_name}
+                            </h2>
+                            <StatusBadge status={activeBatch.status} />
+                          </div>
+                          <p className="text-xs text-slate-500 mt-1" suppressHydrationWarning>
+                            Source: {activeBatch.source_file_name} • Uploaded by{" "}
+                            {activeBatch.uploaded_by_name || "Admin"} on{" "}
+                            {formatTimestamp(activeBatch.created_at)}
+                          </p>
+                        </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    {activeBatch.valid_records > 0 &&
-                      activeBatch.status !== "completed" && (
-                        <button
-                          onClick={() => handleGenerate()}
-                          disabled={generating}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0089C7] hover:bg-[#0074aa] disabled:opacity-60 text-white px-3.5 py-2 text-xs font-semibold transition cursor-pointer"
-                        >
-                          {generating ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <a
+                            href={`/api/batches/${activeBatch.id}/combined-pdf`}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white px-3.5 py-2 text-xs font-semibold transition"
+                          >
                             <FileText className="h-3.5 w-3.5" />
+                            Combined Printable PDF
+                          </a>
+
+                          {activeBatch.valid_records > 0 &&
+                            activeBatch.status !== "completed" && (
+                              <button
+                                onClick={() => handleGenerate()}
+                                disabled={generating}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0089C7] hover:bg-[#0074aa] disabled:opacity-60 text-white px-3.5 py-2 text-xs font-semibold transition cursor-pointer"
+                              >
+                                {generating ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <FileText className="h-3.5 w-3.5" />
+                                )}
+                                {generating
+                                  ? "Generating PDFs..."
+                                  : "Generate All PDFs"}
+                              </button>
+                            )}
+
+                          {hasGenerationFailures && (
+                            <button
+                              onClick={() => handleGenerate({ retryOnly: true })}
+                              disabled={generating}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white px-3.5 py-2 text-xs font-semibold transition cursor-pointer"
+                            >
+                              <RefreshCw className="h-3.5 w-3.5" />
+                              Retry Failed
+                            </button>
                           )}
-                          {generating
-                            ? "Generating PDFs..."
-                            : "Generate All PDFs"}
-                        </button>
+
+                          {activeBatch.generated_records > 0 && (
+                            <a
+                              href={`/api/batches/${activeBatch.id}/download`}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-semibold transition"
+                            >
+                              <Archive className="h-3.5 w-3.5" />
+                              Download All ZIP ({activeBatch.generated_records})
+                            </a>
+                          )}
+
+                          {hasAnyErrors && (
+                            <a
+                              href={`/api/batches/${activeBatch.id}/errors?format=csv`}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 px-3 py-2 text-xs font-semibold transition"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              Error Report (CSV)
+                            </a>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 text-xs text-slate-700">
+                          <MapPin className="h-4 w-4 text-[#0089C7] shrink-0" />
+                          <span className="font-semibold">
+                            Reverse-Side Office Address (Page 2):
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 flex-1 max-w-md">
+                          <select
+                            value={activeBatch.office_id || DEFAULT_OFFICE_ID}
+                            disabled={updatingOffice || generating}
+                            onChange={(e) => handleBatchOfficeChange(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-[#0089C7] focus:outline-none cursor-pointer disabled:opacity-60"
+                          >
+                            {OFFICE_LOCATIONS.map((office) => (
+                              <option key={office.id} value={office.id}>
+                                {office.label}
+                              </option>
+                            ))}
+                          </select>
+                          {updatingOffice && (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0089C7] shrink-0" />
+                          )}
+                        </div>
+                      </div>
+
+                      {actionError && (
+                        <div className="mt-4 rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-700 flex items-center gap-2">
+                          <AlertTriangle className="h-4 w-4 shrink-0" />
+                          <span>{actionError}</span>
+                        </div>
                       )}
 
-                    {hasGenerationFailures && (
-                      <button
-                        onClick={() => handleGenerate({ retryOnly: true })}
-                        disabled={generating}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white px-3.5 py-2 text-xs font-semibold transition cursor-pointer"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                        Retry Failed
-                      </button>
-                    )}
-
-                    {activeBatch.generated_records > 0 && (
-                      <a
-                        href={`/api/batches/${activeBatch.id}/download`}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-semibold transition"
-                      >
-                        <Archive className="h-3.5 w-3.5" />
-                        Download All ZIP ({activeBatch.generated_records})
-                      </a>
-                    )}
-
-                    {hasAnyErrors && (
-                      <a
-                        href={`/api/batches/${activeBatch.id}/errors?format=csv`}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 px-3 py-2 text-xs font-semibold transition"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        Error Report (CSV)
-                      </a>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 text-xs text-slate-700">
-                    <MapPin className="h-4 w-4 text-[#0089C7] shrink-0" />
-                    <span className="font-semibold">
-                      Reverse-Side Office Address (Page 2):
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 flex-1 max-w-md">
-                    <select
-                      value={activeBatch.office_id || DEFAULT_OFFICE_ID}
-                      disabled={updatingOffice || generating}
-                      onChange={(e) => handleBatchOfficeChange(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-[#0089C7] focus:outline-none cursor-pointer disabled:opacity-60"
-                    >
-                      {OFFICE_LOCATIONS.map((office) => (
-                        <option key={office.id} value={office.id}>
-                          {office.label}
-                        </option>
-                      ))}
-                    </select>
-                    {updatingOffice && (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0089C7] shrink-0" />
-                    )}
-                  </div>
-                </div>
-
-                {actionError && (
-                  <div className="mt-4 rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-700 flex items-center gap-2">
-                    <AlertTriangle className="h-4 w-4 shrink-0" />
-                    <span>{actionError}</span>
-                  </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
+                        <MetricCard
+                          label="Total Rows"
+                          value={activeBatch.total_records}
+                          tone="slate"
+                        />
+                        <MetricCard
+                          label="Valid Rows"
+                          value={activeBatch.valid_records}
+                          tone="sky"
+                        />
+                        <MetricCard
+                          label="Errors / Failed"
+                          value={activeBatch.failed_records}
+                          tone={activeBatch.failed_records > 0 ? "red" : "slate"}
+                        />
+                        <MetricCard
+                          label="Generated PDFs"
+                          value={activeBatch.generated_records}
+                          tone="emerald"
+                        />
+                      </div>
+                    </>
+                  )
                 )}
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
-                  <MetricCard
-                    label="Total Rows"
-                    value={activeBatch.total_records}
-                    tone="slate"
-                  />
-                  <MetricCard
-                    label="Valid Rows"
-                    value={activeBatch.valid_records}
-                    tone="sky"
-                  />
-                  <MetricCard
-                    label="Errors / Failed"
-                    value={activeBatch.failed_records}
-                    tone={activeBatch.failed_records > 0 ? "red" : "slate"}
-                  />
-                  <MetricCard
-                    label="Generated PDFs"
-                    value={activeBatch.generated_records}
-                    tone="emerald"
-                  />
-                </div>
               </section>
 
               {/* Employee Table */}

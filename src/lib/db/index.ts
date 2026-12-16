@@ -502,6 +502,25 @@ export async function insertEmployees(
   }
 }
 
+export async function listAllEmployees(): Promise<EmployeeRecord[]> {
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const docs = await db
+      .collection("employees")
+      .find({})
+      .sort({ created_at: -1, row_number: 1 })
+      .toArray();
+    return docs.map((d) => mapEmployeeRow(d as unknown as Record<string, unknown>));
+  }
+  const db = getDb();
+  const rows = db
+    .prepare(
+      "SELECT * FROM employees ORDER BY created_at DESC, row_number ASC"
+    )
+    .all() as Record<string, unknown>[];
+  return rows.map(mapEmployeeRow);
+}
+
 export async function getEmployeesByBatch(
   batchId: string
 ): Promise<EmployeeRecord[]> {
