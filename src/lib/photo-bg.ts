@@ -90,8 +90,11 @@ export function replaceStudioBgWithWhiteRgba(
   let head = 0;
   let tail = 0;
 
-  const HARD_THRESH = 58;
-  const SOFT_THRESH = 80;
+  const bgSat =
+    Math.max(bgColor[0], bgColor[1], bgColor[2]) -
+    Math.min(bgColor[0], bgColor[1], bgColor[2]);
+  const HARD_THRESH = bgSat < 28 ? 30 : 58;
+  const SOFT_THRESH = bgSat < 28 ? 46 : 80;
 
   const trySeed = (x: number, y: number) => {
     const idx = y * width + x;
@@ -212,8 +215,199 @@ export function replaceStudioBgWithWhiteRgba(
   return out;
 }
 
+function clampByte(v: number): number {
+  return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+}
+
+function catmullRomWeight(t: number): number {
+  const a = -0.5;
+  const x = Math.abs(t);
+  if (x <= 1) {
+    return (a + 2) * x * x * x - (a + 3) * x * x + 1;
+  }
+  if (x < 2) {
+    return a * x * x * x - 5 * a * x * x + 8 * a * x - 4 * a;
+  }
+  return 0;
+}
+
+function upscaleBicubic(
+  width: number,
+  height: number,
+  rgba: Buffer,
+  targetWidth: number
+): { width: number; height: number; rgba: Buffer } {
+  if (width >= targetWidth) return { width, height, rgba };
+  const scale = targetWidth / width;
+  const newW = targetWidth;
+  const newH = Math.max(1, Math.round(height * scale));
+  const out = Buffer.alloc(newW * newH * 4);
+
+  for (let y = 0; y < newH; y++) {
+    const srcY = (y + 0.5) / scale - 0.5;
+    const iy = Math.floor(srcY);
+    const fy = srcY - iy;
+
+    for (let x = 0; x < newW; x++) {
+      const srcX = (x + 0.5) / scale - 0.5;
+      const ix = Math.floor(srcX);
+      const fx = srcX - ix;
+
+      let r = 0,
+        g = 0,
+        b = 0,
+        a = 0,
+        wSum = 0;
+
+      for (let ky = -1; ky <= 2; ky++) {
+        const wy = catmullRomWeight(ky - fy);
+        const sy = Math.min(height - 1, Math.max(0, iy + ky));
+        for (let kx = -1; kx <= 2; kx++) {
+          const w = wy * catmullRomWeight(kx - fx);
+          const sx = Math.min(width - 1, Math.max(0, ix + kx));
+          const idx = (sy * width + sx) * 4;
+          r += rgba[idx] * w;
+          g += rgba[idx + 1] * w;
+          b += rgba[idx + 2] * w;
+          a += rgba[idx + 3] * w;
+          wSum += w;
+        }
+      }
+
+      const dst = (y * newW + x) * 4;
+      if (wSum !== 0) {
+        out[dst] = clampByte(r / wSum);
+        out[dst + 1] = clampByte(g / wSum);
+        out[dst + 2] = clampByte(b / wSum);
+        out[dst + 3] = clampByte(a / wSum);
+      }
+    }
+  }
+
+  return { width: newW, height: newH, rgba: out };
+}
+
 /**
- * Converts a PNG or JPEG buffer so any studio background is replaced with white (#FFFFFF).
+ * Enhances low-resolution / blurry portrait photos for 300-DPI ID card printing:
+ * 1. Bicubic upscaling to >= 320px width
+ * 2. Gentle tonal contrast stretch on non-white foreground pixels
+ * 3. Luminance-only unsharp mask to sharpen facial details without color noise
+ */
+export function enhancePortraitForPrintRgba(
+  width: number,
+  height: number,
+  rgba: Buffer
+): { width: number; height: number; rgba: Buffer } {
+  if (width < 20 || height < 20) return { width, height, rgba };
+
+  // 1. Upscale small images to print resolution (~320px wide)
+  const targetW = width < 320 ? Math.min(340, Math.max(300, width * 2)) : width;
+  const up = upscaleBicubic(width, height, rgba, targetW);
+  const w = up.width;
+  const h = up.height;
+  const buf = up.rgba;
+  const total = w * h;
+
+  // 2. Compute luminance & gentle foreground auto-levels (ignore pure white background)
+  const lum = new Float32Array(total);
+  const hist = new Int32Array(256);
+  let fgCount = 0;
+
+  for (let i = 0; i < total; i++) {
+    const p = i * 4;
+    const yVal = 0.299 * buf[p] + 0.587 * buf[p + 1] + 0.114 * buf[p + 2];
+    lum[i] = yVal;
+    const isWhiteBg = buf[p] > 248 && buf[p + 1] > 248 && buf[p + 2] > 248;
+    if (!isWhiteBg) {
+      hist[Math.min(255, Math.max(0, Math.round(yVal)))]++;
+      fgCount++;
+    }
+  }
+
+  if (fgCount > 50) {
+    let low = 0,
+      high = 255,
+      acc = 0;
+    const lowCut = fgCount * 0.02;
+    const highCut = fgCount * 0.98;
+    for (let k = 0; k < 256; k++) {
+      acc += hist[k];
+      if (acc >= lowCut) {
+        low = k;
+        break;
+      }
+    }
+    acc = 0;
+    for (let k = 255; k >= 0; k--) {
+      acc += hist[k];
+      if (acc >= fgCount - highCut) {
+        high = k;
+        break;
+      }
+    }
+
+    // Apply gentle stretch only if photo is noticeably dark or low-contrast
+    const span = high - low;
+    if (span > 25 && (low > 28 || high < 215)) {
+      const targetLow = Math.min(low, 14);
+      const targetHigh = Math.max(high, 232);
+      const gain = Math.min(1.45, (targetHigh - targetLow) / span);
+      for (let i = 0; i < total; i++) {
+        const p = i * 4;
+        if (buf[p] > 248 && buf[p + 1] > 248 && buf[p + 2] > 248) continue;
+        const oldL = lum[i];
+        if (oldL <= 1) continue;
+        const newL = Math.min(250, Math.max(0, (oldL - low) * gain + targetLow));
+        // Blend 60% toward enhanced tone for natural look
+        const blendedL = oldL * 0.4 + newL * 0.6;
+        const ratio = blendedL / oldL;
+        buf[p] = clampByte(buf[p] * ratio);
+        buf[p + 1] = clampByte(buf[p + 1] * ratio);
+        buf[p + 2] = clampByte(buf[p + 2] * ratio);
+        lum[i] = blendedL;
+      }
+    }
+  }
+
+  // 3. Luminance-only 3x3 Unsharp Mask (sharpen edges, keep pure white bg untouched)
+  const out = Buffer.from(buf);
+  const amount = 0.65;
+  const threshold = 3;
+
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      const p = idx * 4;
+      if (buf[p] > 248 && buf[p + 1] > 248 && buf[p + 2] > 248) continue;
+
+      const blur =
+        (lum[(y - 1) * w + (x - 1)] +
+          2 * lum[(y - 1) * w + x] +
+          lum[(y - 1) * w + (x + 1)] +
+          2 * lum[y * w + (x - 1)] +
+          4 * lum[idx] +
+          2 * lum[y * w + (x + 1)] +
+          lum[(y + 1) * w + (x - 1)] +
+          2 * lum[(y + 1) * w + x] +
+          lum[(y + 1) * w + (x + 1)]) /
+        16;
+
+      const diff = lum[idx] - blur;
+      if (Math.abs(diff) > threshold) {
+        const delta = diff * amount;
+        out[p] = clampByte(buf[p] + delta);
+        out[p + 1] = clampByte(buf[p + 1] + delta);
+        out[p + 2] = clampByte(buf[p + 2] + delta);
+      }
+    }
+  }
+
+  return { width: w, height: h, rgba: out };
+}
+
+/**
+ * Converts a PNG or JPEG buffer so any studio background is replaced with white (#FFFFFF)
+ * and the portrait is enhanced for crisp 300-DPI printing.
  * Returns a PNG buffer (or null if unsupported format).
  */
 export function convertImageToWhiteBgPng(
@@ -224,24 +418,38 @@ export function convertImageToWhiteBgPng(
     const lower = extOrMime.toLowerCase();
     if (lower.includes("png")) {
       const parsed = PNG.sync.read(buffer);
-      const outRgba = replaceStudioBgWithWhiteRgba(
+      const whiteRgba = replaceStudioBgWithWhiteRgba(
         parsed.width,
         parsed.height,
         Buffer.from(parsed.data)
       );
-      parsed.data = outRgba;
-      return PNG.sync.write(parsed);
+      const enhanced = enhancePortraitForPrintRgba(
+        parsed.width,
+        parsed.height,
+        whiteRgba
+      );
+      const outPng = new PNG({
+        width: enhanced.width,
+        height: enhanced.height,
+      });
+      outPng.data = enhanced.rgba;
+      return PNG.sync.write(outPng);
     }
 
     if (lower.includes("jpg") || lower.includes("jpeg")) {
       const decoded = jpeg.decode(buffer, { useTArray: true });
-      const outRgba = replaceStudioBgWithWhiteRgba(
+      const whiteRgba = replaceStudioBgWithWhiteRgba(
         decoded.width,
         decoded.height,
         Buffer.from(decoded.data)
       );
-      const png = new PNG({ width: decoded.width, height: decoded.height });
-      png.data = outRgba;
+      const enhanced = enhancePortraitForPrintRgba(
+        decoded.width,
+        decoded.height,
+        whiteRgba
+      );
+      const png = new PNG({ width: enhanced.width, height: enhanced.height });
+      png.data = enhanced.rgba;
       return PNG.sync.write(png);
     }
   } catch {

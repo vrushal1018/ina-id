@@ -1,5 +1,8 @@
 import zlib from "node:zlib";
-import { replaceStudioBgWithWhiteRgba } from "@/lib/photo-bg";
+import {
+  enhancePortraitForPrintRgba,
+  replaceStudioBgWithWhiteRgba,
+} from "@/lib/photo-bg";
 
 function crc32(buf: Buffer): number {
   let crc = 0xffffffff;
@@ -154,9 +157,19 @@ function centerSubjectHorizontally(
 
 function encodeRgbaToPng(width: number, height: number, rgba: Buffer): Buffer {
   const trimmed = trimScannerMargins(width, height, rgba);
-  width = trimmed.width;
-  height = trimmed.height;
-  rgba = replaceStudioBgWithWhiteRgba(width, height, trimmed.rgba);
+  const whiteBg = replaceStudioBgWithWhiteRgba(
+    trimmed.width,
+    trimmed.height,
+    trimmed.rgba
+  );
+  const enhanced = enhancePortraitForPrintRgba(
+    trimmed.width,
+    trimmed.height,
+    whiteBg
+  );
+  width = enhanced.width;
+  height = enhanced.height;
+  rgba = enhanced.rgba;
 
   const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
