@@ -171,6 +171,20 @@ export default function DashboardClient({
     }
   }, [selectedBatchId, fetchBatchDetails]);
 
+  useEffect(() => {
+    const visible =
+      selectedLocation === "all"
+        ? batches
+        : batches.filter(
+            (b) => (b.office_id || DEFAULT_OFFICE_ID) === selectedLocation
+          );
+    if (visible.length === 0) {
+      if (selectedBatchId !== null) setSelectedBatchId(null);
+    } else if (!visible.some((b) => b.id === selectedBatchId)) {
+      setSelectedBatchId(visible[0].id);
+    }
+  }, [selectedLocation, batches, selectedBatchId]);
+
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
