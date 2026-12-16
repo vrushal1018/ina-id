@@ -20,6 +20,165 @@ function median(arr: number[]): number {
   return sorted[Math.floor(sorted.length / 2)] ?? 255;
 }
 
+export function rectifyScannedPhotoRgba(
+  width: number,
+  height: number,
+  rgba: Buffer
+): { width: number; height: number; rgba: Buffer } {
+  if (width < 40 || height < 40) return { width, height, rgba };
+
+  const isWhite = (x: number, y: number): boolean => {
+    const i = (y * width + x) * 4;
+    return rgba[i] > 224 && rgba[i + 1] > 224 && rgba[i + 2] > 224;
+  };
+
+  // Count white pixels on outer 2px border to see if this is a scanned photo on white paper
+  let borderTotal = 0;
+  let borderWhite = 0;
+  for (let x = 0; x < width; x++) {
+    borderTotal += 2;
+    if (isWhite(x, 0)) borderWhite++;
+    if (isWhite(x, height - 1)) borderWhite++;
+  }
+  for (let y = 0; y < height; y++) {
+    borderTotal += 2;
+    if (isWhite(0, y)) borderWhite++;
+    if (isWhite(width - 1, y)) borderWhite++;
+  }
+
+  // If outer border isn't mostly white, no scanner paper border to rectify
+  if (borderWhite / borderTotal < 0.45) {
+    return { width, height, rgba };
+  }
+
+  // Collect boundary points of the tilted photo (ignore 1-2px dust specks by requiring 4+ non-white run)
+  const pts: Array<{ x: number; y: number }> = [];
+  for (let y = 1; y < height - 1; y++) {
+    let run = 0;
+    let firstX = -1;
+    for (let x = 1; x < width - 1; x++) {
+      if (!isWhite(x, y)) {
+        if (run === 0) firstX = x;
+        run++;
+        if (run >= 4) {
+          pts.push({ x: firstX, y });
+          break;
+        }
+      } else {
+        run = 0;
+      }
+    }
+    run = 0;
+    let lastX = -1;
+    for (let x = width - 2; x >= 1; x--) {
+      if (!isWhite(x, y)) {
+        if (run === 0) lastX = x;
+        run++;
+        if (run >= 4) {
+          pts.push({ x: lastX, y });
+          break;
+        }
+      } else {
+        run = 0;
+      }
+    }
+  }
+
+  if (pts.length < 20) return { width, height, rgba };
+
+  // Find the 4 extreme corners of the tilted quadrilateral
+  let tl = pts[0],
+    br = pts[0],
+    tr = pts[0],
+    bl = pts[0];
+  for (const p of pts) {
+    if (p.x + p.y < tl.x + tl.y) tl = p;
+    if (p.x + p.y > br.x + br.y) br = p;
+    if (p.x - p.y > tr.x - tr.y) tr = p;
+    if (p.x - p.y < bl.x - bl.y) bl = p;
+  }
+
+  // Sanity check: quadrilateral must cover a meaningful area (>= 35% of width and height)
+  const topW = Math.hypot(tr.x - tl.x, tr.y - tl.y);
+  const botW = Math.hypot(br.x - bl.x, br.y - bl.y);
+  const leftH = Math.hypot(bl.x - tl.x, bl.y - tl.y);
+  const rightH = Math.hypot(br.x - tr.x, br.y - tr.y);
+
+  if (
+    Math.min(topW, botW) < width * 0.4 ||
+    Math.min(leftH, rightH) < height * 0.4
+  ) {
+    return { width, height, rgba };
+  }
+
+  // Inset corners 3.5% toward center to cleanly remove any black scanner frame line
+  const cx = (tl.x + tr.x + br.x + bl.x) / 4;
+  const cy = (tl.y + tr.y + br.y + bl.y) / 4;
+  const inset = (p: { x: number; y: number }, factor: number) => ({
+    x: p.x + (cx - p.x) * factor,
+    y: p.y + (cy - p.y) * factor,
+  });
+
+  const cTL = inset(tl, 0.04);
+  const cTR = inset(tr, 0.04);
+  const cBR = inset(br, 0.04);
+  const cBL = inset(bl, 0.04);
+
+  const outW = Math.max(40, Math.round((topW + botW) / 2));
+  const outH = Math.max(40, Math.round((leftH + rightH) / 2));
+  const out = Buffer.alloc(outW * outH * 4);
+
+  // Bilinear quad-to-rectangle warp (deskews tilted photos cleanly)
+  for (let y = 0; y < outH; y++) {
+    const v = outH > 1 ? y / (outH - 1) : 0;
+    const lx = cTL.x + (cBL.x - cTL.x) * v;
+    const ly = cTL.y + (cBL.y - cTL.y) * v;
+    const rx = cTR.x + (cBR.x - cTR.x) * v;
+    const ry = cTR.y + (cBR.y - cTR.y) * v;
+
+    for (let x = 0; x < outW; x++) {
+      const u = outW > 1 ? x / (outW - 1) : 0;
+      const sx = lx + (rx - lx) * u;
+      const sy = ly + (ry - ly) * u;
+
+      const x0 = Math.min(width - 2, Math.max(0, Math.floor(sx)));
+      const y0 = Math.min(height - 2, Math.max(0, Math.floor(sy)));
+      const fx = Math.min(1, Math.max(0, sx - x0));
+      const fy = Math.min(1, Math.max(0, sy - y0));
+
+      const i00 = (y0 * width + x0) * 4;
+      const i10 = (y0 * width + (x0 + 1)) * 4;
+      const i01 = ((y0 + 1) * width + x0) * 4;
+      const i11 = ((y0 + 1) * width + (x0 + 1)) * 4;
+
+      const w00 = (1 - fx) * (1 - fy);
+      const w10 = fx * (1 - fy);
+      const w01 = (1 - fx) * fy;
+      const w11 = fx * fy;
+
+      const dst = (y * outW + x) * 4;
+      out[dst] = clampByte(
+        rgba[i00] * w00 + rgba[i10] * w10 + rgba[i01] * w01 + rgba[i11] * w11
+      );
+      out[dst + 1] = clampByte(
+        rgba[i00 + 1] * w00 +
+          rgba[i10 + 1] * w10 +
+          rgba[i01 + 1] * w01 +
+          rgba[i11 + 1] * w11
+      );
+      out[dst + 2] = clampByte(
+        rgba[i00 + 2] * w00 +
+          rgba[i10 + 2] * w10 +
+          rgba[i01 + 2] * w01 +
+          rgba[i11 + 2] * w11
+      );
+      out[dst + 3] = 255;
+    }
+  }
+
+  return { width: outW, height: outH, rgba: out };
+}
+
 /**
  * Replaces uniform colored/gray studio backgrounds connected to the outer top/left/right
  * borders with pure white (#FFFFFF) using edge-seeded BFS flood-fill + soft edge feathering.
