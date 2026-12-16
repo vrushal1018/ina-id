@@ -26,7 +26,7 @@ export async function GET(
       (await fileExists(employee.pdf_storage_key))
     ) {
       pdfBuffer = await readPrivateFile(employee.pdf_storage_key);
-    } else if (employee.validation_errors.length === 0) {
+    } else if (employee.employee_id || employee.name) {
       const cardData = await buildCardData(employee);
       pdfBuffer = await generateEmployeeCardPdf(cardData);
       const filename = formatPdfFilename(employee);

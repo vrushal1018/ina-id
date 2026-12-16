@@ -54,9 +54,13 @@ export async function POST(
 
     const employees = getEmployeesByBatch(batchId);
     const targets = employees.filter((emp) => {
-      if (emp.validation_errors.length > 0) return false;
+      if (!emp.employee_id && !emp.name) return false;
       if (retryOnly) {
-        return emp.generation_status === "failed" || emp.generation_status === "valid";
+        return (
+          emp.generation_status === "failed" ||
+          emp.generation_status === "valid" ||
+          emp.generation_status === "invalid"
+        );
       }
       if (force) return true;
       return emp.generation_status !== "completed";

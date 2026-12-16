@@ -852,7 +852,7 @@ export default function DashboardClient({
                                   <Eye className="h-3 w-3" />
                                   Preview / Adjust
                                 </button>
-                                {emp.validation_errors.length === 0 && (
+                                {(emp.employee_id || emp.name) && (
                                   <a
                                     href={`/api/employees/${emp.id}/pdf`}
                                     className="inline-flex items-center gap-1 rounded-md bg-[#0089C7] hover:bg-[#0074aa] px-2.5 py-1 text-[11px] font-medium text-white transition"
@@ -890,7 +890,7 @@ export default function DashboardClient({
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                {previewEmployee.validation_errors.length === 0 && (
+                {(previewEmployee.employee_id || previewEmployee.name) && (
                   <a
                     href={`/api/employees/${previewEmployee.id}/pdf`}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[#0089C7] hover:bg-[#0074aa] text-white px-3 py-1.5 text-xs font-semibold transition"
