@@ -53,11 +53,11 @@ function getStampHtml(): string {
   return `<img src="${cachedStampDataUrl}" alt="Authorised Stamp" class="auth-stamp" />`;
 }
 
-// Stylized Ina 'i' mark used as watermark and reverse-side instruction icon
+// Stylized Ina 'i' mark matching the official Ina TechFM 'i' geometry
 const INA_MARK_SVG = (fill: string) => `
-<svg viewBox="0 0 64 90" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <circle cx="44" cy="14" r="10.5" fill="${fill}" />
-  <path d="M6 28 L49 28 L49 86 L31 86 L31 44 L19 44 Z" fill="${fill}" />
+<svg viewBox="0 0 64 96" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <circle cx="43" cy="14" r="11" fill="${fill}" />
+  <path d="M2 31 L34 31 L56 50 L56 94 L35 94 L35 58 L2 31 Z" fill="${fill}" />
 </svg>
 `;
 
@@ -228,9 +228,9 @@ export function renderIdCardHtml(
     .front-watermark {
       position: absolute;
       right: 3mm;
-      bottom: 1mm;
+      bottom: 1.5mm;
       width: 34mm;
-      height: 48mm;
+      height: 51mm;
       pointer-events: none;
       z-index: 0;
     }
