@@ -4,7 +4,10 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-utils";
 import {
+  activateUploadByFileHash,
   createBatch,
+  deactivateAllBatches,
+  findBatchesByFileHash,
   insertEmployees,
   listBatches,
   type EmployeeRecord,
@@ -64,6 +67,7 @@ export async function POST(req: Request) {
     }
 
     let photoMap = new Map<string, ExtractedPhoto>();
+    let zipBuf: Buffer | null = null;
     if (photosZip instanceof File && photosZip.size > 0) {
       const zipExt = path.extname(photosZip.name).toLowerCase();
       if (zipExt !== ".zip") {
@@ -78,11 +82,40 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
-      const zipBuf = Buffer.from(await photosZip.arrayBuffer());
+      zipBuf = Buffer.from(await photosZip.arrayBuffer());
       photoMap = await extractPhotosFromZip(zipBuf);
     }
 
     const excelBuf = Buffer.from(await excelFile.arrayBuffer());
+    const hasher = crypto.createHash("sha256").update(excelBuf);
+    if (zipBuf) {
+      hasher.update(zipBuf);
+    }
+    const fileHash = hasher.digest("hex");
+
+    const existingBatches = await findBatchesByFileHash(fileHash);
+    if (existingBatches.length > 0) {
+      const activated = await activateUploadByFileHash(fileHash);
+      const total = activated.reduce((sum, b) => sum + b.total_records, 0);
+      const valid = activated.reduce((sum, b) => sum + b.valid_records, 0);
+      const invalid = activated.reduce((sum, b) => sum + b.failed_records, 0);
+
+      return NextResponse.json(
+        {
+          batch: activated[0],
+          batches: activated,
+          deduplicated: true,
+          summary: {
+            total,
+            valid,
+            invalid,
+            locationsCreated: activated.length,
+          },
+        },
+        { status: 200 }
+      );
+    }
+
     const { rows, sheetError } = await parseAndValidateExcel(excelBuf);
 
     if (sheetError) {
@@ -109,6 +142,9 @@ export async function POST(req: Request) {
       groupedByOffice.set(row.office_id, list);
     }
 
+    await deactivateAllBatches();
+
+    const uploadId = crypto.randomUUID();
     const multiLocation = groupedByOffice.size > 1;
     const createdBatches = [];
     let totalValid = 0;
@@ -202,6 +238,9 @@ export async function POST(req: Request) {
         validRecords: validCount,
         failedRecords: invalidCount,
         officeId,
+        uploadId,
+        fileHash,
+        isActive: true,
         status: validCount > 0 ? "ready" : "failed",
       });
 

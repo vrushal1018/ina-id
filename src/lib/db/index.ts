@@ -41,6 +41,9 @@ export interface BatchRecord {
   failed_records: number;
   generated_records: number;
   office_id: string;
+  upload_id?: string;
+  file_hash?: string;
+  is_active?: boolean | number;
   status: BatchStatus;
   created_at: string;
   completed_at: string | null;
@@ -109,6 +112,9 @@ export function getDb(): DatabaseSync {
       failed_records INTEGER NOT NULL DEFAULT 0,
       generated_records INTEGER NOT NULL DEFAULT 0,
       office_id TEXT NOT NULL DEFAULT 'mumbai-hq',
+      upload_id TEXT NOT NULL DEFAULT '',
+      file_hash TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
       status TEXT NOT NULL DEFAULT 'uploaded',
       created_at TEXT NOT NULL,
       completed_at TEXT,
@@ -168,6 +174,15 @@ export function getDb(): DatabaseSync {
     .all() as Array<{ name: string }>;
   if (!batchCols.some((c) => c.name === "office_id")) {
     db.exec("ALTER TABLE batches ADD COLUMN office_id TEXT NOT NULL DEFAULT 'mumbai-hq';");
+  }
+  if (!batchCols.some((c) => c.name === "upload_id")) {
+    db.exec("ALTER TABLE batches ADD COLUMN upload_id TEXT NOT NULL DEFAULT '';");
+  }
+  if (!batchCols.some((c) => c.name === "file_hash")) {
+    db.exec("ALTER TABLE batches ADD COLUMN file_hash TEXT NOT NULL DEFAULT '';");
+  }
+  if (!batchCols.some((c) => c.name === "is_active")) {
+    db.exec("ALTER TABLE batches ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1;");
   }
 
   const countRow = db.prepare("SELECT COUNT(*) as cnt FROM users").get() as {
@@ -238,10 +253,16 @@ export async function createBatch(params: {
   validRecords: number;
   failedRecords: number;
   officeId?: string;
+  uploadId?: string;
+  fileHash?: string;
+  isActive?: boolean;
   status: BatchStatus;
 }): Promise<BatchRecord> {
   const now = new Date().toISOString();
   const officeId = params.officeId || "mumbai-hq";
+  const uploadId = params.uploadId || "";
+  const fileHash = params.fileHash || "";
+  const isActive = params.isActive !== false;
 
   if (isMongoConfigured()) {
     const db = await getMongoDb();
@@ -257,6 +278,9 @@ export async function createBatch(params: {
       failed_records: params.failedRecords,
       generated_records: 0,
       office_id: officeId,
+      upload_id: uploadId,
+      file_hash: fileHash,
+      is_active: isActive,
       status: params.status,
       created_at: now,
       completed_at: null,
@@ -267,8 +291,8 @@ export async function createBatch(params: {
 
   const db = getDb();
   db.prepare(
-    `INSERT INTO batches (id, batch_name, uploaded_by, source_file_name, total_records, valid_records, failed_records, generated_records, office_id, status, created_at, completed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL)`
+    `INSERT INTO batches (id, batch_name, uploaded_by, source_file_name, total_records, valid_records, failed_records, generated_records, office_id, upload_id, file_hash, is_active, status, created_at, completed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, NULL)`
   ).run(
     params.id,
     params.batchName,
@@ -278,10 +302,66 @@ export async function createBatch(params: {
     params.validRecords,
     params.failedRecords,
     officeId,
+    uploadId,
+    fileHash,
+    isActive ? 1 : 0,
     params.status,
     now
   );
   return (await getBatchById(params.id))!;
+}
+
+export async function findBatchesByFileHash(
+  fileHash: string
+): Promise<BatchRecord[]> {
+  if (!fileHash) return [];
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const docs = await db
+      .collection("batches")
+      .find({ file_hash: fileHash })
+      .sort({ created_at: -1 })
+      .toArray();
+    return docs.map((d) => toPlainRow<BatchRecord>(d)!);
+  }
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT b.*, u.name as uploaded_by_name
+       FROM batches b
+       LEFT JOIN users u ON u.id = b.uploaded_by
+       WHERE b.file_hash = ?
+       ORDER BY b.created_at DESC`
+    )
+    .all(fileHash);
+  return rows.map((row) => toPlainRow<BatchRecord>(row)!);
+}
+
+export async function deactivateAllBatches(): Promise<void> {
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    await db.collection("batches").updateMany({}, { $set: { is_active: false } });
+    return;
+  }
+  const db = getDb();
+  db.prepare("UPDATE batches SET is_active = 0").run();
+}
+
+export async function activateUploadByFileHash(
+  fileHash: string
+): Promise<BatchRecord[]> {
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    await db.collection("batches").updateMany({}, { $set: { is_active: false } });
+    await db
+      .collection("batches")
+      .updateMany({ file_hash: fileHash }, { $set: { is_active: true } });
+    return findBatchesByFileHash(fileHash);
+  }
+  const db = getDb();
+  db.prepare("UPDATE batches SET is_active = 0").run();
+  db.prepare("UPDATE batches SET is_active = 1 WHERE file_hash = ?").run(fileHash);
+  return findBatchesByFileHash(fileHash);
 }
 
 export async function getBatchById(
@@ -307,20 +387,33 @@ export async function getBatchById(
 export async function listBatches(): Promise<BatchRecord[]> {
   if (isMongoConfigured()) {
     const db = await getMongoDb();
+    const hasActive = await db
+      .collection("batches")
+      .countDocuments({ is_active: true }, { limit: 1 });
+    const filter = hasActive > 0 ? { is_active: true } : { is_active: { $ne: false } };
     const docs = await db
       .collection("batches")
-      .find({})
+      .find(filter)
       .sort({ created_at: -1 })
       .toArray();
     return docs.map((d) => toPlainRow<BatchRecord>(d)!);
   }
   const db = getDb();
+  const hasActive = db
+    .prepare("SELECT 1 FROM batches WHERE is_active = 1 LIMIT 1")
+    .get();
   const rows = db
     .prepare(
-      `SELECT b.*, u.name as uploaded_by_name
-       FROM batches b
-       LEFT JOIN users u ON u.id = b.uploaded_by
-       ORDER BY b.created_at DESC`
+      hasActive
+        ? `SELECT b.*, u.name as uploaded_by_name
+           FROM batches b
+           LEFT JOIN users u ON u.id = b.uploaded_by
+           WHERE b.is_active = 1
+           ORDER BY b.created_at DESC`
+        : `SELECT b.*, u.name as uploaded_by_name
+           FROM batches b
+           LEFT JOIN users u ON u.id = b.uploaded_by
+           ORDER BY b.created_at DESC`
     )
     .all();
   return rows.map((row) => toPlainRow<BatchRecord>(row)!);
@@ -503,21 +596,26 @@ export async function insertEmployees(
 }
 
 export async function listAllEmployees(): Promise<EmployeeRecord[]> {
+  const activeBatches = await listBatches();
+  const activeBatchIds = activeBatches.map((b) => b.id);
+  if (activeBatchIds.length === 0) return [];
+
   if (isMongoConfigured()) {
     const db = await getMongoDb();
     const docs = await db
       .collection("employees")
-      .find({})
+      .find({ batch_id: { $in: activeBatchIds } })
       .sort({ created_at: -1, row_number: 1 })
       .toArray();
     return docs.map((d) => mapEmployeeRow(d as unknown as Record<string, unknown>));
   }
   const db = getDb();
+  const placeholders = activeBatchIds.map(() => "?").join(", ");
   const rows = db
     .prepare(
-      "SELECT * FROM employees ORDER BY created_at DESC, row_number ASC"
+      `SELECT * FROM employees WHERE batch_id IN (${placeholders}) ORDER BY created_at DESC, row_number ASC`
     )
-    .all() as Record<string, unknown>[];
+    .all(...activeBatchIds) as Record<string, unknown>[];
   return rows.map(mapEmployeeRow);
 }
 

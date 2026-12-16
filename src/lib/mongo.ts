@@ -4,12 +4,19 @@ import { env } from "@/lib/env";
 
 declare global {
   var __inaMongoClientPromise: Promise<MongoClient> | undefined;
+  var __inaMongoUri: string | undefined;
   var __inaMongoInitialized: boolean | undefined;
 }
 
 async function getClient(): Promise<MongoClient> {
+  const uri = env.MONGODB_URI;
+  if (globalThis.__inaMongoUri !== uri) {
+    globalThis.__inaMongoClientPromise = undefined;
+    globalThis.__inaMongoInitialized = undefined;
+    globalThis.__inaMongoUri = uri;
+  }
   if (!globalThis.__inaMongoClientPromise) {
-    const client = new MongoClient(env.MONGODB_URI, {
+    const client = new MongoClient(uri, {
       maxPoolSize: 10,
       serverSelectionTimeoutMS: 10000,
     });

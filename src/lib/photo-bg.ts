@@ -414,30 +414,69 @@ export function centerHeadshotAfterWhiteBg(
     }
   }
 
-  if (fgCount < 40) return { width, height, rgba };
+  let outW = width;
+  let outH = height;
+  let outRgba = rgba;
 
-  const cx = sumX / fgCount;
-  const mid = width / 2;
-  const shift = cx - mid;
+  if (fgCount >= 40) {
+    const cx = sumX / fgCount;
+    const mid = width / 2;
+    const shift = cx - mid;
 
-  if (Math.abs(shift) < width * 0.03) {
-    return { width, height, rgba };
+    if (Math.abs(shift) >= width * 0.03) {
+      // Trim excess from the side opposite the shift (capped at 14% to never clip shoulders/ears)
+      const maxTrim = Math.floor(width * 0.14);
+      const trim = Math.min(Math.round(Math.abs(shift) * 1.5), maxTrim);
+      const left = shift > 0 ? trim : 0;
+      const right = shift < 0 ? width - 1 - trim : width - 1;
+      const newW = right - left + 1;
+      if (newW >= 36 && newW !== width) {
+        const trimmed = Buffer.alloc(newW * height * 4);
+        for (let y = 0; y < height; y++) {
+          const srcStart = (y * width + left) * 4;
+          rgba.copy(trimmed, y * newW * 4, srcStart, srcStart + newW * 4);
+        }
+        outW = newW;
+        outRgba = trimmed;
+      }
+    }
   }
 
-  // Trim excess from the side opposite the shift (capped at 14% to never clip shoulders/ears)
-  const maxTrim = Math.floor(width * 0.14);
-  const trim = Math.min(Math.round(Math.abs(shift) * 1.5), maxTrim);
-  const left = shift > 0 ? trim : 0;
-  const right = shift < 0 ? width - 1 - trim : width - 1;
-  const newW = right - left + 1;
-  if (newW < 36 || newW === width) return { width, height, rgba };
-
-  const out = Buffer.alloc(newW * height * 4);
-  for (let y = 0; y < height; y++) {
-    const srcStart = (y * width + left) * 4;
-    rgba.copy(out, y * newW * 4, srcStart, srcStart + newW * 4);
+  // Ensure clean white headroom above hair when the head touches the top edge
+  let firstNonWhiteY = outH;
+  const checkLimitY = Math.floor(outH * 0.12);
+  const xMargin = Math.floor(outW * 0.1);
+  for (let y = 0; y < checkLimitY; y++) {
+    let rowHasFg = false;
+    for (let x = xMargin; x < outW - xMargin; x++) {
+      const p = (y * outW + x) * 4;
+      if (outRgba[p] <= 235 || outRgba[p + 1] <= 235 || outRgba[p + 2] <= 235) {
+        rowHasFg = true;
+        break;
+      }
+    }
+    if (rowHasFg) {
+      firstNonWhiteY = y;
+      break;
+    }
   }
-  return { width: newW, height, rgba: out };
+
+  const minHeadroom = Math.round(outH * 0.08);
+  if (firstNonWhiteY < minHeadroom) {
+    const padTop = Math.round(outH * 0.12) - firstNonWhiteY;
+    const padSide = Math.round(padTop * 0.55);
+    const paddedW = outW + padSide * 2;
+    const paddedH = outH + padTop;
+    const padded = Buffer.alloc(paddedW * paddedH * 4, 255);
+    for (let y = 0; y < outH; y++) {
+      const srcStart = y * outW * 4;
+      const dstStart = ((y + padTop) * paddedW + padSide) * 4;
+      outRgba.copy(padded, dstStart, srcStart, srcStart + outW * 4);
+    }
+    return { width: paddedW, height: paddedH, rgba: padded };
+  }
+
+  return { width: outW, height: outH, rgba: outRgba };
 }
 
 function clampByte(v: number): number {

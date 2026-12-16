@@ -3,24 +3,44 @@ import path from "node:path";
 const isVercel = process.env.VERCEL === "1";
 
 export const env = {
-  AUTH_SECRET:
-    process.env.AUTH_SECRET || "ina-techfm-dev-secret-change-in-production-2026",
-  DEFAULT_ADMIN_EMAIL:
-    process.env.DEFAULT_ADMIN_EMAIL || "admin@inatechfm.com",
-  DEFAULT_ADMIN_PASSWORD: process.env.DEFAULT_ADMIN_PASSWORD || "Admin@123",
-  DATA_DIR: path.resolve(
-    process.cwd(),
-    process.env.DATA_DIR || (isVercel ? "/tmp/ina-data" : "./data")
-  ),
-  STORAGE_DIR: path.resolve(
-    process.cwd(),
-    process.env.STORAGE_DIR || (isVercel ? "/tmp/ina-storage" : "./storage")
-  ),
-  CHROME_EXECUTABLE_PATH: process.env.CHROME_EXECUTABLE_PATH || "",
-  GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
-  GEMINI_IMAGE_MODEL: process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image",
-  MONGODB_URI: process.env.MONGODB_URI || "",
-  MONGODB_DB_NAME: process.env.MONGODB_DB_NAME || "ina_id_cards",
+  get AUTH_SECRET() {
+    return (
+      process.env.AUTH_SECRET || "ina-techfm-dev-secret-change-in-production-2026"
+    );
+  },
+  get DEFAULT_ADMIN_EMAIL() {
+    return process.env.DEFAULT_ADMIN_EMAIL || "admin@inatechfm.com";
+  },
+  get DEFAULT_ADMIN_PASSWORD() {
+    return process.env.DEFAULT_ADMIN_PASSWORD || "Admin@123";
+  },
+  get DATA_DIR() {
+    return path.resolve(
+      process.cwd(),
+      process.env.DATA_DIR || (isVercel ? "/tmp/ina-data" : "./data")
+    );
+  },
+  get STORAGE_DIR() {
+    return path.resolve(
+      process.cwd(),
+      process.env.STORAGE_DIR || (isVercel ? "/tmp/ina-storage" : "./storage")
+    );
+  },
+  get CHROME_EXECUTABLE_PATH() {
+    return process.env.CHROME_EXECUTABLE_PATH || "";
+  },
+  get GEMINI_API_KEY() {
+    return process.env.GEMINI_API_KEY || "";
+  },
+  get GEMINI_IMAGE_MODEL() {
+    return process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image";
+  },
+  get MONGODB_URI() {
+    return process.env.MONGODB_URI || "";
+  },
+  get MONGODB_DB_NAME() {
+    return process.env.MONGODB_DB_NAME || "ina_id_cards";
+  },
 };
 
 export function isMongoConfigured(): boolean {

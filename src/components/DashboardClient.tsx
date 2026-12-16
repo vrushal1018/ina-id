@@ -241,18 +241,29 @@ export default function DashboardClient({
         ? data.batches
         : [data.batch];
 
-      setBatches((prev) => [...createdList, ...prev]);
+      const nextBatchId = createdList[0]?.id ?? null;
+      const sameBatchSelected = !viewAllMode && selectedBatchId === nextBatchId;
+
+      setBatches(createdList);
       setSelectedLocation("all");
-      setSelectedBatchId(createdList[0]?.id ?? null);
+      setSelectedBatchId(nextBatchId);
       setBatchName("");
       setExcelFile(null);
       setPhotosFile(null);
       setUploadSuccess(
-        createdList.length > 1
-          ? `Uploaded ${data.summary.total} employees split into ${createdList.length} location batches.`
-          : `Batch "${createdList[0].batch_name}" uploaded: ${data.summary.valid} valid, ${data.summary.invalid} with errors.`
+        data.deduplicated
+          ? `Same sheet already uploaded — showing existing ${data.summary.total} entries without duplicating.`
+          : createdList.length > 1
+            ? `Uploaded ${data.summary.total} employees split into ${createdList.length} location batches.`
+            : `Batch "${createdList[0].batch_name}" uploaded: ${data.summary.valid} valid, ${data.summary.invalid} with errors.`
       );
       setFilterTab(data.summary.invalid > 0 ? "errors" : "all");
+
+      if (viewAllMode) {
+        await fetchAllEmployees();
+      } else if (sameBatchSelected && nextBatchId) {
+        await fetchBatchDetails(nextBatchId);
+      }
     } catch {
       setUploadError("Network error while uploading batch.");
     } finally {
