@@ -2,7 +2,7 @@ import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
 import { env } from "@/lib/env";
-import { findUserById, type UserRecord } from "@/lib/db";
+import { type UserRecord } from "@/lib/db";
 
 const SESSION_COOKIE_NAME = "ina_session";
 const SECRET_KEY = new TextEncoder().encode(env.AUTH_SECRET);
@@ -73,8 +73,6 @@ export async function getCurrentSession(): Promise<SessionPayload | null> {
   if (!token) return null;
   const payload = await verifySessionToken(token);
   if (!payload) return null;
-  const user = findUserById(payload.sub);
-  if (!user) return null;
   return payload;
 }
 

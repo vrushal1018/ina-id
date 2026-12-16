@@ -177,7 +177,7 @@ export function getDb(): DatabaseSync {
       `INSERT INTO users (id, name, email, password_hash, role, created_at)
        VALUES (?, ?, ?, ?, ?, ?)`
     ).run(
-      crypto.randomUUID(),
+      "admin-default",
       "Ina TechFM Admin",
       env.DEFAULT_ADMIN_EMAIL.toLowerCase(),
       hash,
