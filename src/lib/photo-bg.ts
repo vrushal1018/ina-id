@@ -198,10 +198,11 @@ export function replaceStudioBgWithWhiteRgba(
   const trG: number[] = [];
   const trB: number[] = [];
 
-  const xOff = Math.max(2, Math.floor(width * 0.04));
-  const yOff = Math.max(2, Math.floor(height * 0.03));
-  const sampleW = Math.max(4, Math.floor(width * 0.14));
-  const sampleH = Math.max(4, Math.floor(height * 0.08));
+  // Sample outer top-left and top-right corners (avoid hair near top-center)
+  const xOff = 1;
+  const yOff = 1;
+  const sampleW = Math.max(3, Math.floor(width * 0.08));
+  const sampleH = Math.max(2, Math.floor(height * 0.04));
 
   for (let y = yOff; y < Math.min(height, yOff + sampleH); y++) {
     for (let x = xOff; x < Math.min(width, xOff + sampleW); x++) {
@@ -236,9 +237,12 @@ export function replaceStudioBgWithWhiteRgba(
     return rgba;
   }
 
-  // Avoid wiping very dark images where hair/shadow fills the corners
+  // Avoid wiping dark hair/shadows where hair touches the top corners
   const bgLum = 0.299 * bgColor[0] + 0.587 * bgColor[1] + 0.114 * bgColor[2];
-  if (bgLum < 45) {
+  const bgSat =
+    Math.max(bgColor[0], bgColor[1], bgColor[2]) -
+    Math.min(bgColor[0], bgColor[1], bgColor[2]);
+  if (bgLum < 60 || (bgLum < 95 && bgSat < 45)) {
     return rgba;
   }
 
@@ -249,16 +253,23 @@ export function replaceStudioBgWithWhiteRgba(
   let head = 0;
   let tail = 0;
 
-  const bgSat =
-    Math.max(bgColor[0], bgColor[1], bgColor[2]) -
-    Math.min(bgColor[0], bgColor[1], bgColor[2]);
   const HARD_THRESH = bgSat < 28 ? 30 : 58;
   const SOFT_THRESH = bgSat < 28 ? 46 : 80;
+
+  const isDarkHairPixel = (p: number): boolean => {
+    const r = rgba[p],
+      g = rgba[p + 1],
+      b = rgba[p + 2];
+    const pLum = 0.299 * r + 0.587 * g + 0.114 * b;
+    const pSat = Math.max(r, g, b) - Math.min(r, g, b);
+    return pLum < 80 && pSat < 35;
+  };
 
   const trySeed = (x: number, y: number) => {
     const idx = y * width + x;
     if (visited[idx]) return;
     const p = idx * 4;
+    if (isDarkHairPixel(p)) return;
     const d = colorDist(
       rgba[p],
       rgba[p + 1],
@@ -307,6 +318,7 @@ export function replaceStudioBgWithWhiteRgba(
       visited[nIdx] = 1;
 
       const np = nIdx * 4;
+      if (isDarkHairPixel(np)) continue;
       const d = colorDist(
         rgba[np],
         rgba[np + 1],
