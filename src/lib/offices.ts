@@ -112,3 +112,30 @@ export function getOfficeById(id?: string | null): OfficeLocation {
     OFFICE_LOCATIONS.find((o) => o.id === id) || OFFICE_LOCATIONS[0]
   );
 }
+
+const BRANCH_ALIASES: Array<{ keywords: string[]; officeId: string }> = [
+  { keywords: ["mumbai", "thane", "navi mumbai", "kalyan", "dombivli", "mira", "vasai"], officeId: "mumbai-hq" },
+  { keywords: ["pune", "hadapsar", "magarpatta", "pimpri", "chinchwad"], officeId: "pune" },
+  { keywords: ["kochi", "cochin", "ernakulam", "kerala"], officeId: "kochi" },
+  { keywords: ["hyderabad", "secunderabad", "telangana"], officeId: "hyderabad" },
+  { keywords: ["indore", "madhya pradesh"], officeId: "indore" },
+  { keywords: ["kolkata", "calcutta", "newtown", "rajarhat", "west bengal"], officeId: "kolkata" },
+  { keywords: ["bengaluru", "bangalore", "karnataka"], officeId: "bengaluru" },
+  { keywords: ["chennai", "madras", "tamil nadu"], officeId: "chennai" },
+  { keywords: ["noida", "delhi", "ncr", "gurgaon", "gurugram", "uttar pradesh"], officeId: "noida" },
+  { keywords: ["ahmedabad", "gujarat", "thaltej"], officeId: "ahmedabad" },
+  { keywords: ["goa", "panjim", "panaji"], officeId: "goa" },
+  { keywords: ["bhubaneswar", "bhubaneshwar", "odisha", "orissa"], officeId: "bhubaneswar" },
+];
+
+export function matchOfficeIdFromBranch(branchText?: string | null): string {
+  const clean = (branchText || "").trim().toLowerCase();
+  if (!clean) return DEFAULT_OFFICE_ID;
+
+  for (const entry of BRANCH_ALIASES) {
+    if (entry.keywords.some((kw) => clean.includes(kw))) {
+      return entry.officeId;
+    }
+  }
+  return DEFAULT_OFFICE_ID;
+}

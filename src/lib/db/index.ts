@@ -217,13 +217,14 @@ export function createBatch(params: {
   totalRecords: number;
   validRecords: number;
   failedRecords: number;
+  officeId?: string;
   status: BatchStatus;
 }): BatchRecord {
   const db = getDb();
   const now = new Date().toISOString();
   db.prepare(
-    `INSERT INTO batches (id, batch_name, uploaded_by, source_file_name, total_records, valid_records, failed_records, generated_records, status, created_at, completed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL)`
+    `INSERT INTO batches (id, batch_name, uploaded_by, source_file_name, total_records, valid_records, failed_records, generated_records, office_id, status, created_at, completed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL)`
   ).run(
     params.id,
     params.batchName,
@@ -232,6 +233,7 @@ export function createBatch(params: {
     params.totalRecords,
     params.validRecords,
     params.failedRecords,
+    params.officeId || "mumbai-hq",
     params.status,
     now
   );

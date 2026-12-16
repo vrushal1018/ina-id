@@ -164,12 +164,26 @@ export async function POST(req: Request) {
         photo_zoom: 1.05,
         photo_offset_x: 0,
         photo_offset_y: 0,
-        office_id: "mumbai-hq",
+        office_id: row.office_id,
         pdf_storage_key: null,
         generation_status: isValid ? "valid" : "invalid",
         generation_error: null,
         validation_errors: errors,
       });
+    }
+
+    // Determine primary office_id for the batch from the uploaded sheet's BRANCH/LOCATION column
+    const officeCounts = new Map<string, number>();
+    for (const r of rows) {
+      officeCounts.set(r.office_id, (officeCounts.get(r.office_id) || 0) + 1);
+    }
+    let primaryOfficeId = "mumbai-hq";
+    let maxCount = 0;
+    for (const [oid, cnt] of officeCounts.entries()) {
+      if (cnt > maxCount) {
+        maxCount = cnt;
+        primaryOfficeId = oid;
+      }
     }
 
     const batch = createBatch({
@@ -180,6 +194,7 @@ export async function POST(req: Request) {
       totalRecords: rows.length,
       validRecords: validCount,
       failedRecords: invalidCount,
+      officeId: primaryOfficeId,
       status: validCount > 0 ? "ready" : "failed",
     });
 

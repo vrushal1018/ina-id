@@ -29,7 +29,11 @@ import {
   Check,
   MapPin,
 } from "lucide-react";
-import { OFFICE_LOCATIONS, DEFAULT_OFFICE_ID } from "@/lib/offices";
+import {
+  OFFICE_LOCATIONS,
+  DEFAULT_OFFICE_ID,
+  getOfficeById,
+} from "@/lib/offices";
 
 interface UserInfo {
   id: string;
@@ -107,6 +111,7 @@ export default function DashboardClient({
 }) {
   const router = useRouter();
   const [batches, setBatches] = useState<BatchItem[]>(initialBatches);
+  const [selectedLocation, setSelectedLocation] = useState<string>("all");
   const [selectedBatchId, setSelectedBatchId] = useState<string | null>(
     initialBatches[0]?.id ?? null
   );
@@ -377,6 +382,19 @@ export default function DashboardClient({
     (e) => e.validation_errors.length > 0 || e.generation_status === "failed"
   );
 
+  const locationBatches =
+    selectedLocation === "all"
+      ? batches
+      : batches.filter(
+          (b) => (b.office_id || DEFAULT_OFFICE_ID) === selectedLocation
+        );
+
+  const locationCounts = new Map<string, number>();
+  for (const b of batches) {
+    const oid = b.office_id || DEFAULT_OFFICE_ID;
+    locationCounts.set(oid, (locationCounts.get(oid) || 0) + 1);
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
       {/* Top Bar */}
@@ -513,23 +531,67 @@ export default function DashboardClient({
             </form>
           </section>
 
-          {/* Batch History */}
+          {/* Batch History by Location */}
           <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">
-                Batch History ({batches.length})
-              </h2>
+            <div className="px-5 py-3.5 border-b border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-slate-900">
+                  Batches by Location ({locationBatches.length})
+                </h2>
+              </div>
+              {batches.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedLocation("all");
+                      if (batches[0]) setSelectedBatchId(batches[0].id);
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                      selectedLocation === "all"
+                        ? "bg-[#0089C7] text-white"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    All ({batches.length})
+                  </button>
+                  {OFFICE_LOCATIONS.filter((o) =>
+                    locationCounts.has(o.id)
+                  ).map((office) => (
+                    <button
+                      key={office.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedLocation(office.id);
+                        const first = batches.find(
+                          (b) =>
+                            (b.office_id || DEFAULT_OFFICE_ID) === office.id
+                        );
+                        if (first) setSelectedBatchId(first.id);
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                        selectedLocation === office.id
+                          ? "bg-[#0089C7] text-white"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      }`}
+                    >
+                      {office.city} ({locationCounts.get(office.id)})
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {batches.length === 0 ? (
+            {locationBatches.length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-500">
-                No batches uploaded yet. Download the Excel template above to
-                get started.
+                No batches in this location yet. Download the Excel template
+                above to get started.
               </div>
             ) : (
               <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
-                {batches.map((b) => {
+                {locationBatches.map((b) => {
                   const isSelected = b.id === selectedBatchId;
+                  const office = getOfficeById(b.office_id);
                   return (
                     <div
                       key={b.id}
@@ -544,9 +606,17 @@ export default function DashboardClient({
                         <p className="text-xs font-semibold text-slate-900 truncate">
                           {b.batch_name}
                         </p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          {b.valid_records}/{b.total_records} valid •{" "}
-                          {b.generated_records} PDFs
+                        <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                          <span className="inline-flex items-center gap-0.5 text-[#0089C7] font-medium">
+                            <MapPin className="h-3 w-3" />
+                            {office.city}
+                          </span>
+                          <span>•</span>
+                          <span>
+                            {b.valid_records}/{b.total_records} valid
+                          </span>
+                          <span>•</span>
+                          <span>{b.generated_records} PDFs</span>
                         </p>
                         <p className="text-[10px] text-slate-400 mt-0.5" suppressHydrationWarning>
                           {formatTimestamp(b.created_at)}

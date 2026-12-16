@@ -4,6 +4,7 @@ import JSZip from "jszip";
 import { z } from "zod";
 import type { ValidationErrorItem } from "@/lib/db";
 import { convertEmfToPng } from "@/lib/emf";
+import { matchOfficeIdFromBranch } from "@/lib/offices";
 
 export const STANDARD_HEADERS = [
   "BRANCH",
@@ -266,6 +267,8 @@ function normalizeEmbeddedImage(buf: Buffer, extRaw: string): EmbeddedImage {
 
 export interface ParsedEmployeeRow {
   rowNumber: number;
+  branch: string;
+  office_id: string;
   employee_id: string;
   name: string;
   dob: string;
@@ -313,6 +316,13 @@ export async function parseAndValidateExcel(
     if (key) headerMap.set(key, colNumber);
   });
 
+  const branchCol = findColumn(headerMap, [
+    "branch",
+    "location",
+    "office",
+    "city",
+    "branchname",
+  ]);
   const empIdCol = findColumn(headerMap, ["empcode", "employeeid", "empid"]);
   const nameCol = findColumn(headerMap, ["employeename", "name", "empname"]);
   const dojCol = findColumn(headerMap, ["doj", "dateofjoining"]);
@@ -402,6 +412,8 @@ export async function parseAndValidateExcel(
 
     const getVal = (col?: number) => (col ? row.getCell(col).value : undefined);
 
+    const branch = branchCol ? cellToString(getVal(branchCol)) : "";
+    const office_id = matchOfficeIdFromBranch(branch);
     const employee_id = cellToString(getVal(empIdCol));
     const name = cellToString(getVal(nameCol));
     const dobRaw = getVal(dobCol);
@@ -464,6 +476,8 @@ export async function parseAndValidateExcel(
 
     parsedRows.push({
       rowNumber,
+      branch,
+      office_id,
       employee_id,
       name,
       dob: dobParsed.valid ? dobParsed.value : cellToString(dobRaw),
