@@ -17,6 +17,7 @@ import {
   type ExtractedPhoto,
 } from "@/lib/photos";
 import { savePrivateFile } from "@/lib/storage";
+import { getOfficeById } from "@/lib/offices";
 
 const MAX_EXCEL_BYTES = 10 * 1024 * 1024; // 10MB
 const MAX_ZIP_BYTES = 100 * 1024 * 1024; // 100MB
@@ -95,118 +96,128 @@ export async function POST(req: Request) {
       );
     }
 
-    const batchId = crypto.randomUUID();
-    const batchName =
+    const baseBatchName =
       typeof batchNameInput === "string" && batchNameInput.trim()
         ? batchNameInput.trim()
         : path.basename(excelFile.name, excelExt);
 
-    // Save source excel in private storage
-    await savePrivateFile(`batches/${batchId}/source.xlsx`, excelBuf);
-
-    let validCount = 0;
-    let invalidCount = 0;
-
-    const employeeRecords: Omit<EmployeeRecord, "created_at" | "updated_at">[] =
-      [];
-
+    // Group rows by matched office_id so each location gets its own batch
+    const groupedByOffice = new Map<string, typeof rows>();
     for (const row of rows) {
-      const errors: ValidationErrorItem[] = [...row.errors];
-      const safeEmpId = (row.employee_id || `row_${row.rowNumber}`).replace(
-        /[^a-zA-Z0-9_-]/g,
-        "_"
-      );
+      const list = groupedByOffice.get(row.office_id) || [];
+      list.push(row);
+      groupedByOffice.set(row.office_id, list);
+    }
 
-      let photoStorageKey: string | null = null;
-      let resolvedPhotoName = row.photo_filename;
+    const multiLocation = groupedByOffice.size > 1;
+    const createdBatches = [];
+    let totalValid = 0;
+    let totalInvalid = 0;
 
-      if (row.embeddedPhoto) {
-        photoStorageKey = `batches/${batchId}/photos/${safeEmpId}${row.embeddedPhoto.ext}`;
-        await savePrivateFile(photoStorageKey, row.embeddedPhoto.buffer);
-        if (!resolvedPhotoName) {
-          resolvedPhotoName = `${safeEmpId}${row.embeddedPhoto.ext}`;
-        }
-      } else {
-        const matchedPhoto = matchPhotoForEmployee(
-          photoMap,
-          row.photo_filename,
-          row.employee_id
+    for (const [officeId, officeRows] of groupedByOffice.entries()) {
+      const batchId = crypto.randomUUID();
+      const office = getOfficeById(officeId);
+      const batchName = multiLocation
+        ? `${baseBatchName} — ${office.city}`
+        : baseBatchName;
+
+      await savePrivateFile(`batches/${batchId}/source.xlsx`, excelBuf);
+
+      let validCount = 0;
+      let invalidCount = 0;
+      const employeeRecords: Omit<EmployeeRecord, "created_at" | "updated_at">[] =
+        [];
+
+      for (const row of officeRows) {
+        const errors: ValidationErrorItem[] = [...row.errors];
+        const safeEmpId = (row.employee_id || `row_${row.rowNumber}`).replace(
+          /[^a-zA-Z0-9_-]/g,
+          "_"
         );
 
-        if (matchedPhoto) {
-          photoStorageKey = `batches/${batchId}/photos/${safeEmpId}${matchedPhoto.ext}`;
-          await savePrivateFile(photoStorageKey, matchedPhoto.buffer);
+        let photoStorageKey: string | null = null;
+        let resolvedPhotoName = row.photo_filename;
+
+        if (row.embeddedPhoto) {
+          photoStorageKey = `batches/${batchId}/photos/${safeEmpId}${row.embeddedPhoto.ext}`;
+          await savePrivateFile(photoStorageKey, row.embeddedPhoto.buffer);
           if (!resolvedPhotoName) {
-            resolvedPhotoName = matchedPhoto.filename;
+            resolvedPhotoName = `${safeEmpId}${row.embeddedPhoto.ext}`;
+          }
+        } else {
+          const matchedPhoto = matchPhotoForEmployee(
+            photoMap,
+            row.photo_filename,
+            row.employee_id
+          );
+
+          if (matchedPhoto) {
+            photoStorageKey = `batches/${batchId}/photos/${safeEmpId}${matchedPhoto.ext}`;
+            await savePrivateFile(photoStorageKey, matchedPhoto.buffer);
+            if (!resolvedPhotoName) {
+              resolvedPhotoName = matchedPhoto.filename;
+            }
           }
         }
+
+        const isValid = errors.length === 0;
+        if (isValid) validCount++;
+        else invalidCount++;
+
+        employeeRecords.push({
+          id: crypto.randomUUID(),
+          batch_id: batchId,
+          row_number: row.rowNumber,
+          employee_id: row.employee_id,
+          name: row.name,
+          dob: row.dob,
+          gender: row.gender,
+          doj: row.doj,
+          designation: row.designation,
+          uid: row.uid,
+          emergency_contact: row.emergency_contact,
+          blood_group: row.blood_group,
+          photo_filename: resolvedPhotoName,
+          photo_storage_key: photoStorageKey,
+          photo_zoom: 1.05,
+          photo_offset_x: 0,
+          photo_offset_y: 0,
+          office_id: row.office_id,
+          pdf_storage_key: null,
+          generation_status: isValid ? "valid" : "invalid",
+          generation_error: null,
+          validation_errors: errors,
+        });
       }
 
-      const isValid = errors.length === 0;
-      if (isValid) validCount++;
-      else invalidCount++;
+      totalValid += validCount;
+      totalInvalid += invalidCount;
 
-      employeeRecords.push({
-        id: crypto.randomUUID(),
-        batch_id: batchId,
-        row_number: row.rowNumber,
-        employee_id: row.employee_id,
-        name: row.name,
-        dob: row.dob,
-        gender: row.gender,
-        doj: row.doj,
-        designation: row.designation,
-        uid: row.uid,
-        emergency_contact: row.emergency_contact,
-        blood_group: row.blood_group,
-        photo_filename: resolvedPhotoName,
-        photo_storage_key: photoStorageKey,
-        photo_zoom: 1.05,
-        photo_offset_x: 0,
-        photo_offset_y: 0,
-        office_id: row.office_id,
-        pdf_storage_key: null,
-        generation_status: isValid ? "valid" : "invalid",
-        generation_error: null,
-        validation_errors: errors,
+      const batch = createBatch({
+        id: batchId,
+        batchName,
+        uploadedBy: session.sub,
+        sourceFileName: excelFile.name,
+        totalRecords: officeRows.length,
+        validRecords: validCount,
+        failedRecords: invalidCount,
+        officeId,
+        status: validCount > 0 ? "ready" : "failed",
       });
-    }
 
-    // Determine primary office_id for the batch from the uploaded sheet's BRANCH/LOCATION column
-    const officeCounts = new Map<string, number>();
-    for (const r of rows) {
-      officeCounts.set(r.office_id, (officeCounts.get(r.office_id) || 0) + 1);
+      insertEmployees(employeeRecords);
+      createdBatches.push(batch);
     }
-    let primaryOfficeId = "mumbai-hq";
-    let maxCount = 0;
-    for (const [oid, cnt] of officeCounts.entries()) {
-      if (cnt > maxCount) {
-        maxCount = cnt;
-        primaryOfficeId = oid;
-      }
-    }
-
-    const batch = createBatch({
-      id: batchId,
-      batchName,
-      uploadedBy: session.sub,
-      sourceFileName: excelFile.name,
-      totalRecords: rows.length,
-      validRecords: validCount,
-      failedRecords: invalidCount,
-      officeId: primaryOfficeId,
-      status: validCount > 0 ? "ready" : "failed",
-    });
-
-    insertEmployees(employeeRecords);
 
     return NextResponse.json(
       {
-        batch,
+        batch: createdBatches[0],
+        batches: createdBatches,
         summary: {
           total: rows.length,
-          valid: validCount,
-          invalid: invalidCount,
+          valid: totalValid,
+          invalid: totalInvalid,
+          locationsCreated: createdBatches.length,
         },
       },
       { status: 201 }

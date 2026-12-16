@@ -205,13 +205,20 @@ export default function DashboardClient({
         return;
       }
 
-      setBatches((prev) => [data.batch, ...prev]);
-      setSelectedBatchId(data.batch.id);
+      const createdList: BatchItem[] = Array.isArray(data.batches)
+        ? data.batches
+        : [data.batch];
+
+      setBatches((prev) => [...createdList, ...prev]);
+      setSelectedLocation("all");
+      setSelectedBatchId(createdList[0]?.id ?? null);
       setBatchName("");
       setExcelFile(null);
       setPhotosFile(null);
       setUploadSuccess(
-        `Batch "${data.batch.batch_name}" uploaded: ${data.summary.valid} valid, ${data.summary.invalid} with errors.`
+        createdList.length > 1
+          ? `Uploaded ${data.summary.total} employees split into ${createdList.length} location batches.`
+          : `Batch "${createdList[0].batch_name}" uploaded: ${data.summary.valid} valid, ${data.summary.invalid} with errors.`
       );
       setFilterTab(data.summary.invalid > 0 ? "errors" : "all");
     } catch {
