@@ -1,5 +1,6 @@
 import { PNG } from "pngjs";
 import jpeg from "jpeg-js";
+import { upscaleRgbaWithFsrcnnX3 } from "@/lib/fsrcnn";
 
 function colorDist(
   r1: number,
@@ -612,6 +613,61 @@ function bilateralCleanPass(
  * 3. Edge-preserving bilateral denoise to remove scanner/compression grain
  * 4. Dual-strength luminance unsharp mask for crisp HD facial details
  */
+function downscaleArea(
+  width: number,
+  height: number,
+  rgba: Buffer,
+  targetWidth: number
+): { width: number; height: number; rgba: Buffer } {
+  if (width <= targetWidth) return { width, height, rgba };
+  const scale = targetWidth / width;
+  const newW = targetWidth;
+  const newH = Math.max(1, Math.round(height * scale));
+  const out = Buffer.alloc(newW * newH * 4);
+
+  for (let y = 0; y < newH; y++) {
+    const sy0 = (y / newH) * height;
+    const sy1 = ((y + 1) / newH) * height;
+    const yStart = Math.floor(sy0);
+    const yEnd = Math.min(height - 1, Math.floor(sy1));
+    for (let x = 0; x < newW; x++) {
+      const sx0 = (x / newW) * width;
+      const sx1 = ((x + 1) / newW) * width;
+      const xStart = Math.floor(sx0);
+      const xEnd = Math.min(width - 1, Math.floor(sx1));
+
+      let r = 0,
+        g = 0,
+        b = 0,
+        a = 0,
+        wSum = 0;
+      for (let sy = yStart; sy <= yEnd; sy++) {
+        const wy = Math.min(sy1, sy + 1) - Math.max(sy0, sy);
+        if (wy <= 0) continue;
+        for (let sx = xStart; sx <= xEnd; sx++) {
+          const wx = Math.min(sx1, sx + 1) - Math.max(sx0, sx);
+          if (wx <= 0) continue;
+          const w = wx * wy;
+          const p = (sy * width + sx) * 4;
+          r += rgba[p] * w;
+          g += rgba[p + 1] * w;
+          b += rgba[p + 2] * w;
+          a += rgba[p + 3] * w;
+          wSum += w;
+        }
+      }
+      const dst = (y * newW + x) * 4;
+      if (wSum > 0) {
+        out[dst] = clampByte(r / wSum);
+        out[dst + 1] = clampByte(g / wSum);
+        out[dst + 2] = clampByte(b / wSum);
+        out[dst + 3] = clampByte(a / wSum);
+      }
+    }
+  }
+  return { width: newW, height: newH, rgba: out };
+}
+
 export function enhancePortraitForPrintRgba(
   width: number,
   height: number,
@@ -619,9 +675,23 @@ export function enhancePortraitForPrintRgba(
 ): { width: number; height: number; rgba: Buffer } {
   if (width < 20 || height < 20) return { width, height, rgba };
 
-  // 1. Upscale small images to HD print resolution (>= 420px wide)
-  const targetW = width < 420 ? Math.min(460, Math.max(400, width * 3)) : width;
-  const up = upscaleBicubic(width, height, rgba, targetW);
+  // 1. Upscale low-res images using FSRCNN_x3.pb (3x AI super-resolution + INTER_AREA downscale)
+  //    with fallback to Catmull-Rom bicubic if the model file is unavailable.
+  let up: { width: number; height: number; rgba: Buffer };
+  if (width < 420) {
+    const fsrcnn = upscaleRgbaWithFsrcnnX3(width, height, rgba);
+    if (fsrcnn) {
+      up =
+        fsrcnn.width > 540
+          ? downscaleArea(fsrcnn.width, fsrcnn.height, fsrcnn.rgba, 480)
+          : fsrcnn;
+    } else {
+      const targetW = Math.min(460, Math.max(400, width * 3));
+      up = upscaleBicubic(width, height, rgba, targetW);
+    }
+  } else {
+    up = { width, height, rgba };
+  }
   const w = up.width;
   const h = up.height;
   let buf = up.rgba;
