@@ -59,10 +59,13 @@ class IDPhotoProcessor:
     def _remove_bg_to_white(self, bgr: np.ndarray) -> np.ndarray:
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         pil_in = Image.fromarray(rgb)
-        buf_in = io.BytesIO()
-        pil_in.save(buf_in, format="PNG")
-        out_bytes = remove(buf_in.getvalue(), session=self.rembg_session)
-        pil_rgba = Image.open(io.BytesIO(out_bytes)).convert("RGBA")
+        out_data = remove(pil_in, session=self.rembg_session)
+        if isinstance(out_data, Image.Image):
+            pil_rgba = out_data.convert("RGBA")
+        elif isinstance(out_data, np.ndarray):
+            pil_rgba = Image.fromarray(out_data).convert("RGBA")
+        else:
+            pil_rgba = Image.open(io.BytesIO(out_data)).convert("RGBA")
         white_bg = Image.new("RGBA", pil_rgba.size, (255, 255, 255, 255))
         composited = Image.alpha_composite(white_bg, pil_rgba).convert("RGB")
         return cv2.cvtColor(np.array(composited), cv2.COLOR_RGB2BGR)
