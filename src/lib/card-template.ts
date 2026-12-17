@@ -81,23 +81,27 @@ function renderCardPairMarkup(employee: CardEmployeeData): string {
     <!-- PAGE 1: FRONT -->
     <div class="card-page">
       <div class="front-header">
+        <div class="header-brand">
+          ${getWhiteLogoHtml()}
+        </div>
+
         <div class="photo-frame">
           <div class="photo-box">
             ${photoBlock}
           </div>
-        </div>
-
-        <div class="header-brand">
-          ${getWhiteLogoHtml()}
-          <div class="form-title">FORM-X</div>
-          <div class="form-sub">See Rule 57</div>
         </div>
       </div>
 
       <div class="front-body">
         <div class="front-watermark">${INA_MARK_SVG("#E7F3FA")}</div>
 
-        <div class="details-table">
+        <div class="front-content">
+          <div class="form-heading">
+            <div class="form-title">FORM-X</div>
+            <div class="form-sub">See Rule 57</div>
+          </div>
+
+          <div class="details-table">
           <div class="field-row">
             <span class="field-label">Name</span>
             <span class="field-colon">:</span>
@@ -150,6 +154,7 @@ function renderCardPairMarkup(employee: CardEmployeeData): string {
             <span class="field-label">Blood group</span>
             <span class="field-colon">:</span>
             <span class="field-value">${escapeHtml(employee.blood_group || "-")}</span>
+          </div>
           </div>
         </div>
 
@@ -275,50 +280,51 @@ function renderIdCardDocument(
 
     /* ================= FRONT PAGE ================= */
     .front-header {
-      height: 24.5mm;
+      height: 19.5mm;
       background: linear-gradient(145deg, #2193D4 0%, #1077B8 100%);
       position: relative;
-      padding: 3.5mm 4.5mm 0 4.5mm;
+      padding: 4.5mm 4.5mm 0 5mm;
       display: flex;
-      justify-content: flex-end;
+      justify-content: flex-start;
       align-items: flex-start;
     }
 
     .header-brand {
-      text-align: center;
       display: flex;
       flex-direction: column;
-      align-items: center;
+      align-items: flex-start;
       margin-top: 0.5mm;
     }
 
     .header-logo {
-      height: 9.5mm;
+      height: 9.2mm;
       width: auto;
       display: block;
     }
 
+    .form-heading {
+      margin-bottom: 2.8mm;
+    }
+
     .form-title {
-      font-size: 8.5pt;
+      font-size: 9pt;
       font-weight: 800;
-      color: #ffffff;
-      letter-spacing: 0.3px;
-      margin-top: 1.5mm;
+      color: #162638;
+      letter-spacing: 0.2px;
       line-height: 1.1;
     }
 
     .form-sub {
-      font-size: 6.4pt;
+      font-size: 6.8pt;
       font-weight: 500;
-      color: #ffffff;
-      opacity: 0.95;
-      margin-top: 0.3mm;
+      color: #1e293b;
+      margin-top: 0.4mm;
     }
 
     .photo-frame {
       position: absolute;
-      top: 3.5mm;
-      left: 5mm;
+      top: 4.2mm;
+      right: 4.5mm;
       width: 19.5mm;
       height: 23.5mm;
       background: #ffffff;
@@ -359,19 +365,24 @@ function renderIdCardDocument(
 
     .front-body {
       position: relative;
-      height: calc(85mm - 24.5mm - 4mm);
-      padding: 5.5mm 3.5mm 2.5mm 4.5mm;
+      height: calc(85mm - 19.5mm - 4mm);
+      padding: 3.2mm 3.5mm 2.2mm 5mm;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
     }
 
+    .front-content {
+      position: relative;
+      z-index: 2;
+    }
+
     .front-watermark {
       position: absolute;
-      right: 3mm;
+      right: 4.5mm;
       bottom: 1.5mm;
-      width: 34mm;
-      height: 51mm;
+      width: 32mm;
+      height: 48mm;
       pointer-events: none;
       z-index: 0;
     }
@@ -381,7 +392,7 @@ function renderIdCardDocument(
       z-index: 2;
       display: flex;
       flex-direction: column;
-      gap: 1.25mm;
+      gap: 1.05mm;
     }
 
     .field-row {
