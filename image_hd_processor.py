@@ -1,8 +1,10 @@
 import argparse
 import glob
 import io
+import json
 import math
 import os
+import sys
 from typing import Any
 
 import cv2
@@ -190,8 +192,10 @@ def process_directory_batch(
     input_dir: str,
     output_dir: str,
     target_size: tuple[int, int] = (400, 500),
-):
-    processor = IDPhotoProcessor()
+    processor: IDPhotoProcessor | None = None,
+) -> int:
+    if processor is None:
+        processor = IDPhotoProcessor()
     files = sorted(glob.glob(os.path.join(input_dir, "*")))
     ok_count = 0
     for src_path in files:
@@ -201,7 +205,35 @@ def process_directory_batch(
         dest_path = os.path.join(output_dir, name)
         if processor.enhance_and_resize(src_path, dest_path, target_size=target_size):
             ok_count += 1
-    print(f"Completed: {ok_count}/{len(files)} photos processed.")
+    return ok_count
+
+
+def run_worker():
+    processor = IDPhotoProcessor()
+    sys.stdout.write(json.dumps({"ready": True}) + "\n")
+    sys.stdout.flush()
+
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        req_id = ""
+        try:
+            req = json.loads(line)
+            req_id = str(req.get("id", ""))
+            batch_dir = str(req["batch_dir"])
+            out_dir = str(req["out_dir"])
+            w = int(req.get("width", 400))
+            h = int(req.get("height", 500))
+            count = process_directory_batch(
+                batch_dir, out_dir, target_size=(w, h), processor=processor
+            )
+            sys.stdout.write(json.dumps({"id": req_id, "ok": True, "count": count}) + "\n")
+        except Exception as exc:
+            sys.stdout.write(
+                json.dumps({"id": req_id, "ok": False, "error": str(exc)}) + "\n"
+            )
+        sys.stdout.flush()
 
 
 def process_excel_batch(
@@ -230,18 +262,22 @@ def process_excel_batch(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Ina TechFM ID Photo Processor")
+    parser.add_argument("--worker", action="store_true", help="Run persistent stdin/stdout worker")
     parser.add_argument("--batch-dir", help="Input directory of extracted photos")
     parser.add_argument("--out-dir", help="Output directory for processed PNGs")
     parser.add_argument("--width", type=int, default=400)
     parser.add_argument("--height", type=int, default=500)
     args = parser.parse_args()
 
-    if args.batch_dir and args.out_dir:
-        process_directory_batch(
+    if args.worker:
+        run_worker()
+    elif args.batch_dir and args.out_dir:
+        count = process_directory_batch(
             args.batch_dir,
             args.out_dir,
             target_size=(args.width, args.height),
         )
+        print(f"Completed: {count} photos processed.")
     else:
         process_excel_batch(
             excel_path="images_list.xlsx",

@@ -21,7 +21,10 @@ import {
 } from "@/lib/photos";
 import { savePrivateFile } from "@/lib/storage";
 import { getOfficeById } from "@/lib/offices";
-import { processPhotosWithPythonPipeline } from "@/lib/photo-python";
+import {
+  isPythonPipelineAvailable,
+  processPhotosWithPythonPipeline,
+} from "@/lib/photo-python";
 
 const MAX_EXCEL_BYTES = 10 * 1024 * 1024; // 10MB
 const MAX_ZIP_BYTES = 100 * 1024 * 1024; // 100MB
@@ -120,7 +123,9 @@ export async function POST(req: Request) {
       );
     }
 
-    const { rows, sheetError } = await parseAndValidateExcel(excelBuf);
+    const { rows, sheetError } = await parseAndValidateExcel(excelBuf, {
+      rawImages: isPythonPipelineAvailable(),
+    });
 
     if (sheetError) {
       return NextResponse.json({ error: sheetError }, { status: 400 });
@@ -183,6 +188,8 @@ export async function POST(req: Request) {
     let totalValid = 0;
     let totalInvalid = 0;
 
+    const uploadTasks: Array<() => Promise<unknown>> = [];
+
     for (const [officeId, officeRows] of groupedByOffice.entries()) {
       const batchId = crypto.randomUUID();
       const office = getOfficeById(officeId);
@@ -190,7 +197,9 @@ export async function POST(req: Request) {
         ? `${baseBatchName} — ${office.city}`
         : baseBatchName;
 
-      await savePrivateFile(`batches/${batchId}/source.xlsx`, excelBuf);
+      uploadTasks.push(() =>
+        savePrivateFile(`batches/${batchId}/source.xlsx`, excelBuf)
+      );
 
       let validCount = 0;
       let invalidCount = 0;
@@ -210,13 +219,16 @@ export async function POST(req: Request) {
         const pyEnhanced = pythonEnhancedPhotos.get(safeEmpId);
         if (pyEnhanced) {
           photoStorageKey = `batches/${batchId}/photos/${safeEmpId}.png`;
-          await savePrivateFile(photoStorageKey, pyEnhanced);
+          const key = photoStorageKey;
+          uploadTasks.push(() => savePrivateFile(key, pyEnhanced));
           if (!resolvedPhotoName) {
             resolvedPhotoName = `${safeEmpId}.png`;
           }
         } else if (row.embeddedPhoto) {
           photoStorageKey = `batches/${batchId}/photos/${safeEmpId}${row.embeddedPhoto.ext}`;
-          await savePrivateFile(photoStorageKey, row.embeddedPhoto.buffer);
+          const key = photoStorageKey;
+          const buf = row.embeddedPhoto.buffer;
+          uploadTasks.push(() => savePrivateFile(key, buf));
           if (!resolvedPhotoName) {
             resolvedPhotoName = `${safeEmpId}${row.embeddedPhoto.ext}`;
           }
@@ -229,7 +241,9 @@ export async function POST(req: Request) {
 
           if (matchedPhoto) {
             photoStorageKey = `batches/${batchId}/photos/${safeEmpId}${matchedPhoto.ext}`;
-            await savePrivateFile(photoStorageKey, matchedPhoto.buffer);
+            const key = photoStorageKey;
+            const buf = matchedPhoto.buffer;
+            uploadTasks.push(() => savePrivateFile(key, buf));
             if (!resolvedPhotoName) {
               resolvedPhotoName = matchedPhoto.filename;
             }
@@ -287,6 +301,12 @@ export async function POST(req: Request) {
 
       await insertEmployees(employeeRecords);
       createdBatches.push(batch);
+    }
+
+    // Upload all source.xlsx and photo files concurrently in chunks of 8
+    const CONCURRENCY = 8;
+    for (let i = 0; i < uploadTasks.length; i += CONCURRENCY) {
+      await Promise.all(uploadTasks.slice(i, i + CONCURRENCY).map((fn) => fn()));
     }
 
     return NextResponse.json(

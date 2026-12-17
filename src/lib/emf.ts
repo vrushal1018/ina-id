@@ -155,12 +155,19 @@ function centerSubjectHorizontally(
   return { width: newW, height, rgba: out };
 }
 
-function encodeRgbaToPng(width: number, height: number, rgba: Buffer): Buffer {
-  const whiteBg = replaceStudioBgWithWhiteRgba(width, height, rgba);
-  const enhanced = enhancePortraitForPrintRgba(width, height, whiteBg);
-  width = enhanced.width;
-  height = enhanced.height;
-  rgba = enhanced.rgba;
+function encodeRgbaToPng(
+  width: number,
+  height: number,
+  rgba: Buffer,
+  rawOnly = false
+): Buffer {
+  if (!rawOnly) {
+    const whiteBg = replaceStudioBgWithWhiteRgba(width, height, rgba);
+    const enhanced = enhancePortraitForPrintRgba(width, height, whiteBg);
+    width = enhanced.width;
+    height = enhanced.height;
+    rgba = enhanced.rgba;
+  }
 
   const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -190,7 +197,7 @@ function encodeRgbaToPng(width: number, height: number, rgba: Buffer): Buffer {
   ]);
 }
 
-function dibToPng(bmi: Buffer, bits: Buffer): Buffer | null {
+function dibToPng(bmi: Buffer, bits: Buffer, rawOnly = false): Buffer | null {
   if (bmi.length < 40) return null;
   const biSize = bmi.readUInt32LE(0);
   const width = bmi.readInt32LE(4);
@@ -234,7 +241,7 @@ function dibToPng(bmi: Buffer, bits: Buffer): Buffer | null {
         rgba[i] = 255;
       }
     }
-    return encodeRgbaToPng(width, height, rgba);
+    return encodeRgbaToPng(width, height, rgba, rawOnly);
   }
 
   if (bitCount === 24) {
@@ -251,7 +258,7 @@ function dibToPng(bmi: Buffer, bits: Buffer): Buffer | null {
         rgba[d + 3] = 255;
       }
     }
-    return encodeRgbaToPng(width, height, rgba);
+    return encodeRgbaToPng(width, height, rgba, rawOnly);
   }
 
   if (bitCount === 8) {
@@ -275,7 +282,7 @@ function dibToPng(bmi: Buffer, bits: Buffer): Buffer | null {
         }
       }
     }
-    return encodeRgbaToPng(width, height, rgba);
+    return encodeRgbaToPng(width, height, rgba, rawOnly);
   }
 
   return null;
@@ -285,7 +292,7 @@ function dibToPng(bmi: Buffer, bits: Buffer): Buffer | null {
  * Converts an EMF (Windows Enhanced Metafile) buffer into a PNG buffer.
  * Supports EMR_STRETCHDIBITS (81) and EMR_BITBLT (76), plus embedded PNG/JPEG payloads.
  */
-export function convertEmfToPng(emfBuf: Buffer): Buffer | null {
+export function convertEmfToPng(emfBuf: Buffer, rawOnly = false): Buffer | null {
   if (emfBuf.length < 44) return null;
 
   // Check if it's an EMF (record type 1 = EMR_HEADER)
@@ -317,7 +324,7 @@ export function convertEmfToPng(emfBuf: Buffer): Buffer | null {
           offset + offBitsSrc,
           offset + offBitsSrc + cbBitsSrc
         );
-        const png = dibToPng(bmi, bits);
+        const png = dibToPng(bmi, bits, rawOnly);
         if (png) return png;
       }
     }
@@ -342,7 +349,7 @@ export function convertEmfToPng(emfBuf: Buffer): Buffer | null {
           offset + offBitsSrc,
           offset + offBitsSrc + cbBitsSrc
         );
-        const png = dibToPng(bmi, bits);
+        const png = dibToPng(bmi, bits, rawOnly);
         if (png) return png;
       }
     }

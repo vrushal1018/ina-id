@@ -253,11 +253,15 @@ export interface EmbeddedImage {
   ext: string;
 }
 
-function normalizeEmbeddedImage(buf: Buffer, extRaw: string): EmbeddedImage {
+function normalizeEmbeddedImage(
+  buf: Buffer,
+  extRaw: string,
+  rawImages = false
+): EmbeddedImage {
   const cleanExt = extRaw.toLowerCase();
   let ext = cleanExt === "jpeg" ? ".jpg" : cleanExt.startsWith(".") ? cleanExt : `.${cleanExt}`;
   if (ext === ".emf") {
-    const png = convertEmfToPng(buf);
+    const png = convertEmfToPng(buf, rawImages);
     if (png) {
       return { buffer: png, ext: ".png" };
     }
@@ -297,8 +301,10 @@ const rowSchema = z.object({
 });
 
 export async function parseAndValidateExcel(
-  buffer: Buffer
+  buffer: Buffer,
+  options?: { rawImages?: boolean }
 ): Promise<{ rows: ParsedEmployeeRow[]; sheetError?: string }> {
+  const rawImages = Boolean(options?.rawImages);
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
 
@@ -389,7 +395,7 @@ export async function parseAndValidateExcel(
       const extRaw = (media.extension || "png").toLowerCase();
       embeddedByRow.set(
         targetRow,
-        normalizeEmbeddedImage(Buffer.from(media.buffer), extRaw)
+        normalizeEmbeddedImage(Buffer.from(media.buffer), extRaw, rawImages)
       );
     } catch {
       // Skip unreadable embedded image
@@ -397,7 +403,7 @@ export async function parseAndValidateExcel(
   }
 
   // 2. Supplement any missing rows via direct OOXML ZIP inspection
-  const zipImages = await extractEmbeddedImagesFromXlsxZip(buffer);
+  const zipImages = await extractEmbeddedImagesFromXlsxZip(buffer, rawImages);
   for (const [rowNum, imgData] of zipImages.entries()) {
     if (!embeddedByRow.has(rowNum)) {
       embeddedByRow.set(rowNum, imgData);
@@ -517,7 +523,8 @@ function parseRelationships(xml: string): Map<string, string> {
 }
 
 async function extractEmbeddedImagesFromXlsxZip(
-  buffer: Buffer
+  buffer: Buffer,
+  rawImages = false
 ): Promise<Map<number, EmbeddedImage>> {
   const result = new Map<number, EmbeddedImage>();
   try {
@@ -570,7 +577,7 @@ async function extractEmbeddedImagesFromXlsxZip(
 
         const imgBuf = await mediaFile.async("nodebuffer");
         const ext = path.posix.extname(mediaPath).toLowerCase() || ".png";
-        result.set(targetRow, normalizeEmbeddedImage(imgBuf, ext));
+        result.set(targetRow, normalizeEmbeddedImage(imgBuf, ext, rawImages));
       }
     }
 
