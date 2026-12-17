@@ -126,7 +126,6 @@ export default function DashboardClient({
   // Upload state
   const [batchName, setBatchName] = useState("");
   const [excelFile, setExcelFile] = useState<File | null>(null);
-  const [photosFile, setPhotosFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
   const [uploadSuccess, setUploadSuccess] = useState("");
@@ -196,8 +195,8 @@ export default function DashboardClient({
       selectedLocation === "all"
         ? batches
         : batches.filter(
-            (b) => (b.office_id || DEFAULT_OFFICE_ID) === selectedLocation
-          );
+          (b) => (b.office_id || DEFAULT_OFFICE_ID) === selectedLocation
+        );
     if (visible.length === 0) {
       if (selectedBatchId !== null) setSelectedBatchId(null);
     } else if (!visible.some((b) => b.id === selectedBatchId)) {
@@ -225,7 +224,6 @@ export default function DashboardClient({
     try {
       const formData = new FormData();
       formData.append("excel", excelFile);
-      if (photosFile) formData.append("photos", photosFile);
       if (batchName.trim()) formData.append("batchName", batchName.trim());
 
       const res = await fetch("/api/batches", {
@@ -251,7 +249,6 @@ export default function DashboardClient({
       setSelectedBatchId(nextBatchId);
       setBatchName("");
       setExcelFile(null);
-      setPhotosFile(null);
       setUploadSuccess(
         data.deduplicated
           ? `Same sheet already uploaded — showing existing ${data.summary.total} entries without duplicating.`
@@ -464,12 +461,12 @@ export default function DashboardClient({
         prev.map((e) =>
           e.id === currentEmp.id
             ? {
-                ...e,
-                photo_zoom: framing.zoom,
-                photo_offset_x: framing.offsetX,
-                photo_offset_y: framing.offsetY,
-                photo_rotation: framing.rotation,
-              }
+              ...e,
+              photo_zoom: framing.zoom,
+              photo_offset_x: framing.offsetX,
+              photo_offset_y: framing.offsetY,
+              photo_rotation: framing.rotation,
+            }
             : e
         )
       );
@@ -485,7 +482,7 @@ export default function DashboardClient({
     setPreviewEmployee(null);
   }
 
-  const previewKeyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  const previewKeyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => { });
   previewKeyHandlerRef.current = (e: KeyboardEvent) => {
     if (!previewEmployee) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
@@ -537,7 +534,7 @@ export default function DashboardClient({
       for (const adjIdx of [idx + 1, idx - 1]) {
         const adj = list[adjIdx];
         if (adj) {
-          void fetch(getPreviewUrl(adj), { priority: "low" } as RequestInit).catch(() => {});
+          void fetch(getPreviewUrl(adj), { priority: "low" } as RequestInit).catch(() => { });
         }
       }
     }
@@ -556,8 +553,8 @@ export default function DashboardClient({
     selectedLocation === "all"
       ? batches
       : batches.filter(
-          (b) => (b.office_id || DEFAULT_OFFICE_ID) === selectedLocation
-        );
+        (b) => (b.office_id || DEFAULT_OFFICE_ID) === selectedLocation
+      );
 
   const locationCounts = new Map<string, number>();
   for (const b of batches) {
@@ -655,18 +652,6 @@ export default function DashboardClient({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Employee Photos Package (.zip, optional if embedded in Excel)
-                </label>
-                <input
-                  type="file"
-                  accept=".zip"
-                  onChange={(e) => setPhotosFile(e.target.files?.[0] ?? null)}
-                  className="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer"
-                />
-              </div>
-
               {uploadError && (
                 <div className="rounded-lg bg-red-50 border border-red-200 p-2.5 text-xs text-red-700 flex items-start gap-2">
                   <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
@@ -717,11 +702,10 @@ export default function DashboardClient({
                       setSelectedLocation("all");
                       setViewAllMode(true);
                     }}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                      selectedLocation === "all" && viewAllMode
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${selectedLocation === "all" && viewAllMode
                         ? "bg-[#0089C7] text-white"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                    }`}
+                      }`}
                   >
                     All Entries ({batches.reduce((s, b) => s + b.total_records, 0)})
                   </button>
@@ -740,11 +724,10 @@ export default function DashboardClient({
                         );
                         if (first) setSelectedBatchId(first.id);
                       }}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                        selectedLocation === office.id
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${selectedLocation === office.id
                           ? "bg-[#0089C7] text-white"
                           : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                      }`}
+                        }`}
                     >
                       {office.city} ({locationCounts.get(office.id)})
                     </button>
@@ -770,11 +753,10 @@ export default function DashboardClient({
                         setViewAllMode(false);
                         setSelectedBatchId(b.id);
                       }}
-                      className={`px-4 py-3 cursor-pointer transition flex items-start justify-between gap-2 ${
-                        !viewAllMode && isSelected
+                      className={`px-4 py-3 cursor-pointer transition flex items-start justify-between gap-2 ${!viewAllMode && isSelected
                           ? "bg-sky-50/80 border-l-4 border-l-[#0089C7]"
                           : "hover:bg-slate-50"
-                      }`}
+                        }`}
                     >
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-slate-900 truncate">
@@ -1002,32 +984,29 @@ export default function DashboardClient({
                         { key: "all", label: `All (${employees.length})` },
                         {
                           key: "valid",
-                          label: `Valid (${
-                            employees.filter(
-                              (e) => e.validation_errors.length === 0
-                            ).length
-                          })`,
+                          label: `Valid (${employees.filter(
+                            (e) => e.validation_errors.length === 0
+                          ).length
+                            })`,
                         },
                         {
                           key: "errors",
-                          label: `Errors (${
-                            employees.filter(
-                              (e) =>
-                                e.validation_errors.length > 0 ||
-                                e.generation_status === "failed"
-                            ).length
-                          })`,
+                          label: `Errors (${employees.filter(
+                            (e) =>
+                              e.validation_errors.length > 0 ||
+                              e.generation_status === "failed"
+                          ).length
+                            })`,
                         },
                       ] as const
                     ).map((tab) => (
                       <button
                         key={tab.key}
                         onClick={() => setFilterTab(tab.key)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
-                          filterTab === tab.key
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${filterTab === tab.key
                             ? "bg-[#0089C7] text-white"
                             : "text-slate-600 hover:bg-slate-100"
-                        }`}
+                          }`}
                       >
                         {tab.label}
                       </button>
