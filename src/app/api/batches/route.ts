@@ -21,6 +21,7 @@ import {
 } from "@/lib/photos";
 import { savePrivateFile } from "@/lib/storage";
 import { getOfficeById } from "@/lib/offices";
+import { processPhotosWithPythonPipeline } from "@/lib/photo-python";
 
 const MAX_EXCEL_BYTES = 10 * 1024 * 1024; // 10MB
 const MAX_ZIP_BYTES = 100 * 1024 * 1024; // 100MB
@@ -147,6 +148,35 @@ export async function POST(req: Request) {
 
     await deactivateAllBatches();
 
+    // Collect all matched raw photos across the sheet and run the 3-stage Python pipeline
+    // (rembg u2net_human_seg + MediaPipe FaceDetector + OpenCV FSRCNN_x3) once for the batch when available.
+    const rawPhotoInputs = new Map<string, { buffer: Buffer; ext: string }>();
+    for (const row of rows) {
+      const safeEmpId = (row.employee_id || `row_${row.rowNumber}`).replace(
+        /[^a-zA-Z0-9_-]/g,
+        "_"
+      );
+      if (row.embeddedPhoto) {
+        rawPhotoInputs.set(safeEmpId, {
+          buffer: row.embeddedPhoto.buffer,
+          ext: row.embeddedPhoto.ext,
+        });
+      } else {
+        const matched = matchPhotoForEmployee(
+          photoMap,
+          row.photo_filename,
+          row.employee_id
+        );
+        if (matched) {
+          rawPhotoInputs.set(safeEmpId, {
+            buffer: matched.buffer,
+            ext: matched.ext,
+          });
+        }
+      }
+    }
+    const pythonEnhancedPhotos = await processPhotosWithPythonPipeline(rawPhotoInputs);
+
     const uploadId = crypto.randomUUID();
     const multiLocation = groupedByOffice.size > 1;
     const createdBatches = [];
@@ -177,7 +207,14 @@ export async function POST(req: Request) {
         let photoStorageKey: string | null = null;
         let resolvedPhotoName = row.photo_filename;
 
-        if (row.embeddedPhoto) {
+        const pyEnhanced = pythonEnhancedPhotos.get(safeEmpId);
+        if (pyEnhanced) {
+          photoStorageKey = `batches/${batchId}/photos/${safeEmpId}.png`;
+          await savePrivateFile(photoStorageKey, pyEnhanced);
+          if (!resolvedPhotoName) {
+            resolvedPhotoName = `${safeEmpId}.png`;
+          }
+        } else if (row.embeddedPhoto) {
           photoStorageKey = `batches/${batchId}/photos/${safeEmpId}${row.embeddedPhoto.ext}`;
           await savePrivateFile(photoStorageKey, row.embeddedPhoto.buffer);
           if (!resolvedPhotoName) {

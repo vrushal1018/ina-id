@@ -1,32 +1,174 @@
+import argparse
+import glob
+import io
+import math
 import os
 from typing import Any
+
 import cv2
+import mediapipe as mp
+import numpy as np
 import pandas as pd
 from cv2 import dnn_superres
+from mediapipe.tasks import python as mp_python
+from mediapipe.tasks.python import vision as mp_vision
+from PIL import Image
+from rembg import new_session, remove
 
 
-class HDImageProcessor:
-    def __init__(self, model_path: str = "FSRCNN_x3.pb", scale: int = 3):
-        if not os.path.exists(model_path):
-            raise FileNotFoundError(f"Model file not found at: {model_path}")
+class IDPhotoProcessor:
+    """3-stage ID photo pipeline:
+    1. Background removal: rembg (u2net_human_seg) -> pure white (255, 255, 255)
+    2. Face alignment & auto-crop: mediapipe FaceDetector -> straighten tilt & uniform head/shoulders crop
+    3. HD upscaling & resizing: OpenCV FSRCNN_x3.pb -> 3x super-res + INTER_AREA to target size
+    """
 
+    def __init__(
+        self,
+        fsrcnn_model_path: str = "FSRCNN_x3.pb",
+        face_model_path: str = "blaze_face_short_range.tflite",
+        scale: int = 3,
+    ):
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        if not os.path.isabs(fsrcnn_model_path):
+            fsrcnn_model_path = os.path.join(base_dir, fsrcnn_model_path)
+        if not os.path.isabs(face_model_path):
+            face_model_path = os.path.join(base_dir, face_model_path)
+
+        if not os.path.exists(fsrcnn_model_path):
+            raise FileNotFoundError(f"FSRCNN model not found at: {fsrcnn_model_path}")
+        if not os.path.exists(face_model_path):
+            raise FileNotFoundError(f"MediaPipe face model not found at: {face_model_path}")
+
+        # 1. rembg human segmentation session
+        self.rembg_session = new_session("u2net_human_seg")
+
+        # 2. MediaPipe FaceDetector
+        base_options = mp_python.BaseOptions(model_asset_path=face_model_path)
+        options = mp_vision.FaceDetectorOptions(
+            base_options=base_options,
+            min_detection_confidence=0.45,
+        )
+        self.face_detector = mp_vision.FaceDetector.create_from_options(options)
+
+        # 3. OpenCV FSRCNN super-resolution
         self.sr: Any = getattr(dnn_superres, "DnnSuperResImpl_create")()
-        self.sr.readModel(model_path)
+        self.sr.readModel(fsrcnn_model_path)
         self.sr.setModel("fsrcnn", scale)
+
+    def _remove_bg_to_white(self, bgr: np.ndarray) -> np.ndarray:
+        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        pil_in = Image.fromarray(rgb)
+        buf_in = io.BytesIO()
+        pil_in.save(buf_in, format="PNG")
+        out_bytes = remove(buf_in.getvalue(), session=self.rembg_session)
+        pil_rgba = Image.open(io.BytesIO(out_bytes)).convert("RGBA")
+        white_bg = Image.new("RGBA", pil_rgba.size, (255, 255, 255, 255))
+        composited = Image.alpha_composite(white_bg, pil_rgba).convert("RGB")
+        return cv2.cvtColor(np.array(composited), cv2.COLOR_RGB2BGR)
+
+    def _align_and_crop_face(
+        self, bgr: np.ndarray, target_aspect: float = 400 / 500
+    ) -> np.ndarray:
+        h, w = bgr.shape[:2]
+        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        result = self.face_detector.detect(mp_image)
+
+        if not result.detections:
+            return bgr
+
+        # Pick largest / highest-confidence detection
+        det = max(
+            result.detections,
+            key=lambda d: d.bounding_box.width * d.bounding_box.height,
+        )
+        bbox = det.bounding_box
+        kps = det.keypoints
+
+        eye_cx = bbox.origin_x + bbox.width * 0.5
+        eye_cy = bbox.origin_y + bbox.height * 0.38
+
+        # Auto-rotate using right & left eye keypoints if tilt is noticeable
+        if kps and len(kps) >= 2:
+            rx, ry = kps[0].x * w, kps[0].y * h
+            lx, ly = kps[1].x * w, kps[1].y * h
+            dx = lx - rx
+            dy = ly - ry
+            if abs(dx) > 4:
+                angle = math.degrees(math.atan2(dy, dx))
+                # Normalize if keypoints are ordered left-to-right vs right-to-left
+                if angle > 90:
+                    angle -= 180
+                elif angle < -90:
+                    angle += 180
+                eye_cx = (rx + lx) / 2.0
+                eye_cy = (ry + ly) / 2.0
+                if 1.2 < abs(angle) < 22.0:
+                    M = cv2.getRotationMatrix2D((eye_cx, eye_cy), angle, 1.0)
+                    bgr = cv2.warpAffine(
+                        bgr,
+                        M,
+                        (w, h),
+                        flags=cv2.INTER_CUBIC,
+                        borderMode=cv2.BORDER_CONSTANT,
+                        borderValue=(255, 255, 255),
+                    )
+
+        # Uniform ID-card crop around head & shoulders
+        face_h = max(float(bbox.height), float(bbox.width) * 1.1)
+        crop_h = max(face_h * 2.15, h * 0.72)
+        crop_w = crop_h * target_aspect
+
+        # Place eye line at ~42% from top of crop box (leaves clean headroom for hair)
+        x1 = int(round(eye_cx - crop_w / 2.0))
+        y1 = int(round(eye_cy - crop_h * 0.42))
+        x2 = int(round(x1 + crop_w))
+        y2 = int(round(y1 + crop_h))
+
+        # Pad with pure white if crop extends outside image bounds
+        pad_left = max(0, -x1)
+        pad_top = max(0, -y1)
+        pad_right = max(0, x2 - w)
+        pad_bottom = max(0, y2 - h)
+
+        if pad_left or pad_top or pad_right or pad_bottom:
+            bgr = cv2.copyMakeBorder(
+                bgr,
+                pad_top,
+                pad_bottom,
+                pad_left,
+                pad_right,
+                cv2.BORDER_CONSTANT,
+                value=(255, 255, 255),
+            )
+            x1 += pad_left
+            x2 += pad_left
+            y1 += pad_top
+            y2 += pad_top
+
+        cropped = bgr[y1:y2, x1:x2]
+        return cropped if cropped.size > 0 else bgr
 
     def enhance_and_resize(
         self,
         input_path: str,
         output_path: str,
-        target_size: tuple[int, int] = (1920, 1080),
+        target_size: tuple[int, int] = (400, 500),
     ) -> bool:
         img = cv2.imread(input_path)
         if img is None:
             return False
 
-        target_w, target_h = target_size
-        h, w = img.shape[:2]
+        # Stage 1: rembg u2net_human_seg -> pure white background
+        img = self._remove_bg_to_white(img)
 
+        # Stage 2: MediaPipe face alignment & uniform head/shoulders crop
+        target_w, target_h = target_size
+        img = self._align_and_crop_face(img, target_aspect=target_w / target_h)
+
+        # Stage 3: FSRCNN 3x AI upscaling + INTER_AREA clean resize
+        h, w = img.shape[:2]
         if w < target_w or h < target_h:
             img = self.sr.upsample(img)
 
@@ -38,12 +180,33 @@ class HDImageProcessor:
         return cv2.imwrite(output_path, final_hd)
 
 
+HDImageProcessor = IDPhotoProcessor
+
+
+def process_directory_batch(
+    input_dir: str,
+    output_dir: str,
+    target_size: tuple[int, int] = (400, 500),
+):
+    processor = IDPhotoProcessor()
+    files = sorted(glob.glob(os.path.join(input_dir, "*")))
+    ok_count = 0
+    for src_path in files:
+        if not os.path.isfile(src_path):
+            continue
+        name = os.path.splitext(os.path.basename(src_path))[0] + ".png"
+        dest_path = os.path.join(output_dir, name)
+        if processor.enhance_and_resize(src_path, dest_path, target_size=target_size):
+            ok_count += 1
+    print(f"Completed: {ok_count}/{len(files)} photos processed.")
+
+
 def process_excel_batch(
     excel_path: str,
     column_name: str = "image_path",
     output_dir: str = "output_hd",
 ):
-    processor = HDImageProcessor(model_path="FSRCNN_x3.pb", scale=3)
+    processor = IDPhotoProcessor()
     df = pd.read_excel(excel_path)
 
     success_count = 0
@@ -63,9 +226,22 @@ def process_excel_batch(
 
 
 if __name__ == "__main__":
-    process_excel_batch(
-        excel_path="images_list.xlsx",
-        column_name="image_path",
-        output_dir="output_hd",
-    )
+    parser = argparse.ArgumentParser(description="Ina TechFM ID Photo Processor")
+    parser.add_argument("--batch-dir", help="Input directory of extracted photos")
+    parser.add_argument("--out-dir", help="Output directory for processed PNGs")
+    parser.add_argument("--width", type=int, default=400)
+    parser.add_argument("--height", type=int, default=500)
+    args = parser.parse_args()
 
+    if args.batch_dir and args.out_dir:
+        process_directory_batch(
+            args.batch_dir,
+            args.out_dir,
+            target_size=(args.width, args.height),
+        )
+    else:
+        process_excel_batch(
+            excel_path="images_list.xlsx",
+            column_name="image_path",
+            output_dir="output_hd",
+        )
