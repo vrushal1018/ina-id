@@ -1,4 +1,5 @@
 import os
+from typing import Any
 import cv2
 import pandas as pd
 from cv2 import dnn_superres
@@ -9,7 +10,7 @@ class HDImageProcessor:
         if not os.path.exists(model_path):
             raise FileNotFoundError(f"Model file not found at: {model_path}")
 
-        self.sr = dnn_superres.DnnSuperResImpl_create()
+        self.sr: Any = getattr(dnn_superres, "DnnSuperResImpl_create")()
         self.sr.readModel(model_path)
         self.sr.setModel("fsrcnn", scale)
 
@@ -67,3 +68,4 @@ if __name__ == "__main__":
         column_name="image_path",
         output_dir="output_hd",
     )
+
