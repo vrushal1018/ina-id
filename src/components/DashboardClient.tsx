@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
-  FileSpreadsheet,
   Upload,
   Download,
   Eye,
@@ -29,6 +28,7 @@ import {
   Check,
   MapPin,
   HelpCircle,
+  Info,
 } from "lucide-react";
 import InteractiveTutorial from "@/components/InteractiveTutorial";
 import {
@@ -148,6 +148,7 @@ export default function DashboardClient({
   const [updatingOffice, setUpdatingOffice] = useState(false);
   const [previewVersion, setPreviewVersion] = useState(0);
   const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
 
   useEffect(() => {
@@ -606,21 +607,21 @@ export default function DashboardClient({
           <div className="flex items-center gap-3">
             <button
               type="button"
+              onClick={() => setInfoOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition cursor-pointer"
+            >
+              <Info className="h-4 w-4 text-[#0089C7]" />
+              Info
+            </button>
+
+            <button
+              type="button"
               onClick={() => setTutorialOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 px-3 py-2 text-xs font-semibold text-[#0089C7] transition cursor-pointer"
             >
               <HelpCircle className="h-4 w-4" />
               Tutorial
             </button>
-
-            <a
-              data-tour="template-btn"
-              href="/api/templates/excel"
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 transition"
-            >
-              <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-              Download Excel Template
-            </a>
 
             <div className="hidden sm:flex items-center gap-2 pl-3 border-l border-slate-200 text-xs text-slate-600">
               <span className="font-medium text-slate-800">{user.name}</span>
@@ -1510,6 +1511,79 @@ export default function DashboardClient({
 
       {/* Live Interactive Tutorial */}
       <InteractiveTutorial open={tutorialOpen} onClose={handleCloseTutorial} />
+
+      {/* Platform Info Modal */}
+      {infoOpen && (
+        <div
+          className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setInfoOpen(false)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Info className="h-4 w-4 text-[#0089C7]" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  About Ina TechFM ID Card Platform
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInfoOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs text-slate-700 leading-relaxed">
+              <p>
+                <strong>Ina TechFM Bulk ID Card Generation System</strong>{" "}
+                automates Form-X employee ID card creation directly from your
+                Excel (.xlsx) workbooks — cleaning photo backgrounds to pure
+                white, aligning faces, upscaling low-resolution images, matching
+                office addresses by location, and exporting print-ready{" "}
+                <strong>55mm × 85mm</strong> front &amp; back PDFs.
+              </p>
+
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 space-y-1.5 text-amber-950">
+                <p className="font-bold flex items-center gap-1.5 text-xs">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                  Important: Active Sheet &amp; Cache Behavior
+                </p>
+                <ul className="list-disc pl-4 space-y-1">
+                  <li>
+                    Once a <strong>new Excel sheet</strong> is uploaded, the old
+                    sheet&apos;s data is replaced and no longer shown in the
+                    dashboard.
+                  </li>
+                  <li>
+                    To recheck previous entries, you can compare with your
+                    downloaded PDF or original Excel file,{" "}
+                    <strong>
+                      or simply upload the same Excel sheet again
+                    </strong>{" "}
+                    — it is saved in cache memory so it loads much faster
+                    without duplicating or re-processing entries.
+                  </li>
+                </ul>
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => setInfoOpen(false)}
+                  className="rounded-lg bg-[#0089C7] hover:bg-[#0074aa] text-white px-4 py-1.5 text-xs font-semibold cursor-pointer"
+                >
+                  Got it
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

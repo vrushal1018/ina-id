@@ -20,25 +20,17 @@ export interface TutorialStep {
 
 const TUTORIAL_STEPS: TutorialStep[] = [
   {
-    id: "template",
-    selector: '[data-tour="template-btn"]',
-    title: "1. Start with the Standard Excel Template",
-    description:
-      "Download the official .xlsx template if you need a fresh sheet. Keep your employee photos embedded in the Photo column and include a Branch / Location column.",
-    tip: "Each location in your Excel sheet is automatically grouped into its own batch.",
-  },
-  {
     id: "upload",
     selector: '[data-tour="upload-panel"]',
-    title: "2. Upload Your Excel Sheet",
+    title: "1. Upload Your Excel Sheet",
     description:
-      "Select your .xlsx workbook and click Upload & Validate Batch. Every photo is automatically background-cleaned to pure white, face-aligned, and HD-upscaled.",
-    tip: "Re-uploading the exact same unchanged sheet won't duplicate entries.",
+      "Select your .xlsx workbook (with employee photos embedded in the Photo column) and click Upload & Validate Batch. Every photo is automatically background-cleaned to pure white, face-aligned, and HD-upscaled.",
+    tip: "Re-uploading the exact same unchanged sheet loads it faster from cache without duplicating entries.",
   },
   {
     id: "batches",
     selector: '[data-tour="batches-panel"]',
-    title: "3. Switch by Location or View All Entries",
+    title: "2. Switch by Location or View All Entries",
     description:
       "Filter cards by city (Mumbai, Pune, Hyderabad, Kolkata, etc.) or click All Entries to see every employee from the active sheet in one list.",
     tip: "Only the currently uploaded sheet is shown so old batches never clutter your view.",
@@ -46,14 +38,14 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: "office",
     selector: '[data-tour="office-selector"]',
-    title: "4. Verify Back-Side Office Address",
+    title: "3. Verify Back-Side Office Address",
     description:
       "The reverse side of each ID card automatically picks the office address from your Excel location. You can also override it anytime from this dropdown.",
   },
   {
     id: "preview",
     selector: '[data-tour="employee-table"]',
-    title: "5. Preview, Zoom & Diagonal Photo Adjust",
+    title: "4. Preview, Zoom & Diagonal Photo Adjust",
     description:
       "Click Preview / Adjust on any employee to inspect the 55×85mm Front & Back card. Use Zoom, Left/Right/Up/Down, Diagonal (↖ ↗ ↙ ↘), and Tilt (-25° to +25°) controls.",
     tip: "Use keyboard ← / → arrows inside Preview to jump between cards — changes auto-save!",
@@ -61,7 +53,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: "export",
     selector: '[data-tour="pdf-actions"]',
-    title: "6. Download Print-Ready PDFs",
+    title: "5. Download Print-Ready PDFs",
     description:
       "Click Combined Printable PDF to download all ID cards in a single print-ready 55×85mm PDF, or generate individual PDFs and a ZIP archive.",
     tip: "You can reopen this walkthrough anytime from the Tutorial button in the top bar.",
