@@ -1,1 +1,2 @@
-python-interpreter-path = "C:\\Users\\VRUSHAL PACHUPATE\\AppData\\Local\\Programs\\Python\\Python312\\python.exe"
+python-interpreter-path = "C:/Users/VRUSHAL PACHUPATE/AppData/Local/Programs/Python/Python312/python.exe"
+site-package-path = ["C:/Users/VRUSHAL PACHUPATE/AppData/Local/Programs/Python/Python312/Lib/site-packages"]
