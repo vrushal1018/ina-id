@@ -379,10 +379,10 @@ function renderIdCardDocument(
 
     .front-watermark {
       position: absolute;
-      right: 4.5mm;
+      right: 4mm;
       bottom: 1.5mm;
-      width: 32mm;
-      height: 48mm;
+      width: 37mm;
+      height: 55.5mm;
       pointer-events: none;
       z-index: 0;
     }
