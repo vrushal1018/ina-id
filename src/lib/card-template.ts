@@ -56,8 +56,8 @@ function getStampHtml(): string {
 // Stylized Ina 'i' mark matching the official Ina TechFM 'i' geometry
 const INA_MARK_SVG = (fill: string) => `
 <svg viewBox="0 0 64 96" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <circle cx="43" cy="14" r="11" fill="${fill}" />
-  <path d="M2 31 L34 31 L56 50 L56 94 L35 94 L35 58 L2 31 Z" fill="${fill}" />
+  <circle cx="43" cy="14.5" r="11.5" fill="${fill}" />
+  <path d="M2 28.5 L34 28.5 L56 47.5 L56 94 L35 94 L35 55.5 L2 28.5 Z" fill="${fill}" />
 </svg>
 `;
 
