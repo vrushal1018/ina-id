@@ -28,7 +28,7 @@ export async function buildCardData(
           buf = png;
           mime = "image/png";
         }
-      } else {
+      } else if (ext !== ".png") {
         const whiteBgPng = convertImageToWhiteBgPng(buf, mime);
         if (whiteBgPng) {
           buf = whiteBgPng;

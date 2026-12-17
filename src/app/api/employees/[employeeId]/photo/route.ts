@@ -37,8 +37,8 @@ export async function GET(
     if (ext === ".emf") {
       const png = convertEmfToPng(buf);
       if (png) buf = png;
-    } else {
-      const png = convertImageToWhiteBgPng(buf, ext, { skipEnhance: ext === ".png" });
+    } else if (ext !== ".png") {
+      const png = convertImageToWhiteBgPng(buf, ext);
       if (png) {
         buf = png;
       } else if (ext === ".jpg" || ext === ".jpeg") {
@@ -52,7 +52,7 @@ export async function GET(
       status: 200,
       headers: {
         "Content-Type": contentType,
-        "Cache-Control": "no-store",
+        "Cache-Control": "private, max-age=3600",
       },
     });
   } catch (err) {

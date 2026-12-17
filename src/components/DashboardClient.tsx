@@ -380,33 +380,44 @@ export default function DashboardClient({
     }
   }, [photoZoom, photoOffsetX, photoOffsetY, photoRotation, previewEmployee]);
 
-  async function savePhotoFraming(target: EmployeeItem): Promise<EmployeeItem | null> {
-    setSavingPhoto(true);
-    setPhotoSavedMsg("");
+  function getPreviewUrl(emp: EmployeeItem): string {
+    const key = `${emp.office_id || ""}_${emp.photo_zoom ?? 1}_${emp.photo_offset_x ?? 0}_${emp.photo_offset_y ?? 0}_${emp.photo_rotation ?? 0}`;
+    return `/api/employees/${emp.id}/preview?v=${encodeURIComponent(key)}`;
+  }
+
+  async function savePhotoFraming(
+    target: EmployeeItem,
+    framing?: { zoom: number; offsetX: number; offsetY: number; rotation: number },
+    options?: { quiet?: boolean }
+  ): Promise<EmployeeItem | null> {
+    const payload = framing ?? {
+      zoom: photoZoom,
+      offsetX: photoOffsetX,
+      offsetY: photoOffsetY,
+      rotation: photoRotation,
+    };
+    if (!options?.quiet) {
+      setSavingPhoto(true);
+      setPhotoSavedMsg("");
+    }
     try {
       const res = await fetch(`/api/employees/${target.id}/photo`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          zoom: photoZoom,
-          offsetX: photoOffsetX,
-          offsetY: photoOffsetY,
-          rotation: photoRotation,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (res.ok && data.employee) {
         setEmployees((prev) =>
           prev.map((e) => (e.id === data.employee.id ? data.employee : e))
         );
-        if (selectedBatchId && !viewAllMode) {
-          fetchBatchDetails(selectedBatchId);
-        }
         return data.employee as EmployeeItem;
       }
       return null;
     } finally {
-      setSavingPhoto(false);
+      if (!options?.quiet) {
+        setSavingPhoto(false);
+      }
     }
   }
 
@@ -432,23 +443,44 @@ export default function DashboardClient({
     );
   }
 
-  async function navigatePreview(direction: -1 | 1) {
-    if (!previewEmployee || savingPhoto) return;
+  function navigatePreview(direction: -1 | 1) {
+    if (!previewEmployee) return;
     const list = filteredEmployees.length > 0 ? filteredEmployees : employees;
     const currentIdx = list.findIndex((e) => e.id === previewEmployee.id);
     if (currentIdx === -1) return;
     const nextIdx = currentIdx + direction;
     if (nextIdx < 0 || nextIdx >= list.length) return;
 
-    if (hasUnsavedPhotoChanges(previewEmployee)) {
-      await savePhotoFraming(previewEmployee);
+    const currentEmp = previewEmployee;
+    if (hasUnsavedPhotoChanges(currentEmp)) {
+      const framing = {
+        zoom: Number(photoZoom.toFixed(2)),
+        offsetX: Number(photoOffsetX.toFixed(1)),
+        offsetY: Number(photoOffsetY.toFixed(1)),
+        rotation: Number(photoRotation.toFixed(1)),
+      };
+      // Optimistically update local state so switching back is instant
+      setEmployees((prev) =>
+        prev.map((e) =>
+          e.id === currentEmp.id
+            ? {
+                ...e,
+                photo_zoom: framing.zoom,
+                photo_offset_x: framing.offsetX,
+                photo_offset_y: framing.offsetY,
+                photo_rotation: framing.rotation,
+              }
+            : e
+        )
+      );
+      void savePhotoFraming(currentEmp, framing, { quiet: true });
     }
     openPreview(list[nextIdx]);
   }
 
   async function handleClosePreview() {
     if (previewEmployee && hasUnsavedPhotoChanges(previewEmployee) && !savingPhoto) {
-      await savePhotoFraming(previewEmployee);
+      void savePhotoFraming(previewEmployee, undefined, { quiet: true });
     }
     setPreviewEmployee(null);
   }
@@ -469,13 +501,6 @@ export default function DashboardClient({
       void handleClosePreview();
     }
   };
-
-  useEffect(() => {
-    if (!previewEmployee) return;
-    const onKeyDown = (e: KeyboardEvent) => previewKeyHandlerRef.current(e);
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [previewEmployee]);
 
   async function handleDeleteBatch(batchId: string) {
     if (!confirm("Delete this batch and all its private photos and PDFs?")) {
@@ -499,6 +524,26 @@ export default function DashboardClient({
       );
     return true;
   });
+
+  useEffect(() => {
+    if (!previewEmployee) return;
+    const onKeyDown = (e: KeyboardEvent) => previewKeyHandlerRef.current(e);
+    window.addEventListener("keydown", onKeyDown);
+
+    // Prefetch adjacent cards in the background so Next/Prev switching is instant
+    const list = filteredEmployees.length > 0 ? filteredEmployees : employees;
+    const idx = list.findIndex((e) => e.id === previewEmployee.id);
+    if (idx !== -1) {
+      for (const adjIdx of [idx + 1, idx - 1]) {
+        const adj = list[adjIdx];
+        if (adj) {
+          void fetch(getPreviewUrl(adj), { priority: "low" } as RequestInit).catch(() => {});
+        }
+      }
+    }
+
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [previewEmployee, filteredEmployees, employees]);
 
   const hasGenerationFailures = employees.some(
     (e) => e.generation_status === "failed"
@@ -1174,7 +1219,7 @@ export default function DashboardClient({
             <div className="flex-1 bg-slate-200 overflow-auto p-2">
               <iframe
                 ref={previewIframeRef}
-                src={`/api/employees/${previewEmployee.id}/preview?v=${previewVersion}`}
+                src={getPreviewUrl(previewEmployee)}
                 onLoad={() => {
                   applyLivePhotoTransform(
                     photoZoom,
