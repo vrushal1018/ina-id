@@ -30,6 +30,35 @@ function escapeHtml(str: string): string {
 
 let cachedWhiteLogoDataUrl: string | null = null;
 let cachedStampDataUrl: string | null = null;
+let cachedPoppinsCss: string | null = null;
+
+function getPoppinsFontFaceCss(): string {
+  if (!cachedPoppinsCss) {
+    const weights = [400, 500, 600, 700, 800];
+    const rules: string[] = [];
+    for (const w of weights) {
+      const fontPath = path.join(
+        process.cwd(),
+        "src",
+        "assets",
+        "fonts",
+        `poppins-${w}.woff2`
+      );
+      if (fs.existsSync(fontPath)) {
+        const b64 = fs.readFileSync(fontPath).toString("base64");
+        rules.push(`@font-face {
+      font-family: "Poppins";
+      font-style: normal;
+      font-weight: ${w};
+      font-display: swap;
+      src: url("data:font/woff2;base64,${b64}") format("woff2");
+    }`);
+      }
+    }
+    cachedPoppinsCss = rules.join("\n");
+  }
+  return cachedPoppinsCss;
+}
 
 function getWhiteLogoHtml(): string {
   if (!cachedWhiteLogoDataUrl) {
@@ -235,6 +264,8 @@ function renderIdCardDocument(
   <meta charset="UTF-8" />
   <title>${escapeHtml(title)}</title>
   <style>
+    ${getPoppinsFontFaceCss()}
+
     @page {
       size: 55mm 85mm;
       margin: 0;
@@ -249,7 +280,7 @@ function renderIdCardDocument(
     html, body {
       margin: 0;
       padding: 0;
-      font-family: "Segoe UI", "Calibri", Arial, Helvetica, sans-serif;
+      font-family: "Poppins", "Segoe UI", "Calibri", Arial, Helvetica, sans-serif;
       color: #0f172a;
       background: ${forPreview ? "#e5e7eb" : "#ffffff"};
     }
