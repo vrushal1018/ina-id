@@ -28,7 +28,9 @@ import {
   RotateCcw,
   Check,
   MapPin,
+  HelpCircle,
 } from "lucide-react";
+import InteractiveTutorial from "@/components/InteractiveTutorial";
 import {
   OFFICE_LOCATIONS,
   DEFAULT_OFFICE_ID,
@@ -145,7 +147,27 @@ export default function DashboardClient({
   const [photoSavedMsg, setPhotoSavedMsg] = useState("");
   const [updatingOffice, setUpdatingOffice] = useState(false);
   const [previewVersion, setPreviewVersion] = useState(0);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem("ina_tutorial_seen")) {
+        setTutorialOpen(true);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
+  function handleCloseTutorial() {
+    setTutorialOpen(false);
+    try {
+      localStorage.setItem("ina_tutorial_seen", "1");
+    } catch {
+      // Ignore storage access errors
+    }
+  }
 
   const fetchBatchDetails = useCallback(async (batchId: string) => {
     setLoadingBatch(true);
@@ -582,7 +604,17 @@ export default function DashboardClient({
           </div>
 
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setTutorialOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 px-3 py-2 text-xs font-semibold text-[#0089C7] transition cursor-pointer"
+            >
+              <HelpCircle className="h-4 w-4" />
+              Tutorial
+            </button>
+
             <a
+              data-tour="template-btn"
               href="/api/templates/excel"
               className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 transition"
             >
@@ -614,7 +646,10 @@ export default function DashboardClient({
         {/* Left Column: Upload & Batch History */}
         <div className="lg:col-span-4 space-y-6">
           {/* Upload New Batch */}
-          <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+          <section
+            data-tour="upload-panel"
+            className="bg-white rounded-xl border border-slate-200 shadow-sm p-5"
+          >
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Upload className="h-4 w-4 text-[#0089C7]" />
               Upload New Employee Batch
@@ -687,7 +722,10 @@ export default function DashboardClient({
           </section>
 
           {/* Batch History by Location */}
-          <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <section
+            data-tour="batches-panel"
+            className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"
+          >
             <div className="px-5 py-3.5 border-b border-slate-200 space-y-2.5">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold text-slate-900">
@@ -855,7 +893,10 @@ export default function DashboardClient({
                           </p>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div
+                          data-tour="pdf-actions"
+                          className="flex flex-wrap items-center gap-2"
+                        >
                           <a
                             href={`/api/batches/${activeBatch.id}/combined-pdf`}
                             className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white px-3.5 py-2 text-xs font-semibold transition"
@@ -915,7 +956,10 @@ export default function DashboardClient({
                         </div>
                       </div>
 
-                      <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                      <div
+                        data-tour="office-selector"
+                        className="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3"
+                      >
                         <div className="flex items-center gap-2 text-xs text-slate-700">
                           <MapPin className="h-4 w-4 text-[#0089C7] shrink-0" />
                           <span className="font-semibold">
@@ -976,7 +1020,10 @@ export default function DashboardClient({
               </section>
 
               {/* Employee Table */}
-              <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+              <section
+                data-tour="employee-table"
+                className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"
+              >
                 <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-1.5">
                     {(
@@ -1460,6 +1507,9 @@ export default function DashboardClient({
           </div>
         </div>
       )}
+
+      {/* Live Interactive Tutorial */}
+      <InteractiveTutorial open={tutorialOpen} onClose={handleCloseTutorial} />
     </div>
   );
 }
