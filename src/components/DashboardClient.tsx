@@ -81,6 +81,7 @@ interface EmployeeItem {
   photo_zoom?: number;
   photo_offset_x?: number;
   photo_offset_y?: number;
+  photo_rotation?: number;
   office_id?: string;
   pdf_storage_key: string | null;
   generation_status: string;
@@ -140,6 +141,7 @@ export default function DashboardClient({
   const [photoZoom, setPhotoZoom] = useState(1);
   const [photoOffsetX, setPhotoOffsetX] = useState(0);
   const [photoOffsetY, setPhotoOffsetY] = useState(0);
+  const [photoRotation, setPhotoRotation] = useState(0);
   const [savingPhoto, setSavingPhoto] = useState(false);
   const [photoSavedMsg, setPhotoSavedMsg] = useState("");
   const [updatingOffice, setUpdatingOffice] = useState(false);
@@ -303,6 +305,7 @@ export default function DashboardClient({
     setPhotoZoom(emp.photo_zoom ?? 1);
     setPhotoOffsetX(emp.photo_offset_x ?? 0);
     setPhotoOffsetY(emp.photo_offset_y ?? 0);
+    setPhotoRotation(emp.photo_rotation ?? 0);
     setPhotoSavedMsg("");
     setPreviewVersion((v) => v + 1);
   }
@@ -357,20 +360,25 @@ export default function DashboardClient({
     }
   }
 
-  function applyLivePhotoTransform(zoom: number, offsetX: number, offsetY: number) {
+  function applyLivePhotoTransform(
+    zoom: number,
+    offsetX: number,
+    offsetY: number,
+    rotation: number
+  ) {
     const doc = previewIframeRef.current?.contentDocument;
     const img = doc?.querySelector(".photo-img") as HTMLImageElement | null;
     if (img) {
-      img.style.transform = `translate(${offsetX}%, ${offsetY}%) scale(${zoom})`;
+      img.style.transform = `translate(${offsetX}%, ${offsetY}%) rotate(${rotation}deg) scale(${zoom})`;
       img.style.transformOrigin = "center center";
     }
   }
 
   useEffect(() => {
     if (previewEmployee) {
-      applyLivePhotoTransform(photoZoom, photoOffsetX, photoOffsetY);
+      applyLivePhotoTransform(photoZoom, photoOffsetX, photoOffsetY, photoRotation);
     }
-  }, [photoZoom, photoOffsetX, photoOffsetY, previewEmployee]);
+  }, [photoZoom, photoOffsetX, photoOffsetY, photoRotation, previewEmployee]);
 
   async function savePhotoFraming(target: EmployeeItem): Promise<EmployeeItem | null> {
     setSavingPhoto(true);
@@ -383,6 +391,7 @@ export default function DashboardClient({
           zoom: photoZoom,
           offsetX: photoOffsetX,
           offsetY: photoOffsetY,
+          rotation: photoRotation,
         }),
       });
       const data = await res.json();
@@ -414,10 +423,12 @@ export default function DashboardClient({
     const baseZoom = emp.photo_zoom ?? 1;
     const baseX = emp.photo_offset_x ?? 0;
     const baseY = emp.photo_offset_y ?? 0;
+    const baseRot = emp.photo_rotation ?? 0;
     return (
       Math.abs(photoZoom - baseZoom) > 0.001 ||
       Math.abs(photoOffsetX - baseX) > 0.05 ||
-      Math.abs(photoOffsetY - baseY) > 0.05
+      Math.abs(photoOffsetY - baseY) > 0.05 ||
+      Math.abs(photoRotation - baseRot) > 0.05
     );
   }
 
@@ -1165,7 +1176,12 @@ export default function DashboardClient({
                 ref={previewIframeRef}
                 src={`/api/employees/${previewEmployee.id}/preview?v=${previewVersion}`}
                 onLoad={() => {
-                  applyLivePhotoTransform(photoZoom, photoOffsetX, photoOffsetY);
+                  applyLivePhotoTransform(
+                    photoZoom,
+                    photoOffsetX,
+                    photoOffsetY,
+                    photoRotation
+                  );
                   const doc = previewIframeRef.current?.contentDocument;
                   if (doc) {
                     doc.onkeydown = (e: KeyboardEvent) =>
@@ -1217,6 +1233,7 @@ export default function DashboardClient({
                         setPhotoZoom(1);
                         setPhotoOffsetX(0);
                         setPhotoOffsetY(0);
+                        setPhotoRotation(0);
                       }}
                       className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700 cursor-pointer"
                     >
@@ -1276,8 +1293,8 @@ export default function DashboardClient({
                     </span>
                   </div>
 
-                  {/* Left / Center / Right & Up / Down Nudge */}
-                  <div className="flex items-center gap-1">
+                  {/* Left / Center / Right, Up / Down & Diagonal Nudge */}
+                  <div className="flex flex-wrap items-center gap-1">
                     <button
                       type="button"
                       onClick={() => setPhotoOffsetX((x) => Math.max(-40, x - 3))}
@@ -1320,7 +1337,99 @@ export default function DashboardClient({
                     >
                       <ArrowDown className="h-3.5 w-3.5" />
                     </button>
+                    <span className="mx-0.5 text-slate-300">|</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPhotoOffsetX((x) => Math.max(-40, x - 3));
+                        setPhotoOffsetY((y) => Math.max(-40, y - 3));
+                      }}
+                      className="px-1.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      title="Move Diagonally Up-Left"
+                    >
+                      ↖
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPhotoOffsetX((x) => Math.min(40, x + 3));
+                        setPhotoOffsetY((y) => Math.max(-40, y - 3));
+                      }}
+                      className="px-1.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      title="Move Diagonally Up-Right"
+                    >
+                      ↗
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPhotoOffsetX((x) => Math.max(-40, x - 3));
+                        setPhotoOffsetY((y) => Math.min(40, y + 3));
+                      }}
+                      className="px-1.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      title="Move Diagonally Down-Left"
+                    >
+                      ↙
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPhotoOffsetX((x) => Math.min(40, x + 3));
+                        setPhotoOffsetY((y) => Math.min(40, y + 3));
+                      }}
+                      className="px-1.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      title="Move Diagonally Down-Right"
+                    >
+                      ↘
+                    </button>
                   </div>
+                </div>
+
+                {/* Diagonal Tilt / Straighten Slider */}
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-[11px] font-medium text-slate-600 shrink-0">
+                    Tilt / Diagonal:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPhotoRotation((r) => Math.max(-25, Number((r - 0.5).toFixed(1))))
+                    }
+                    className="px-1.5 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] text-slate-700 cursor-pointer"
+                    title="Tilt Counter-Clockwise"
+                  >
+                    -0.5°
+                  </button>
+                  <input
+                    type="range"
+                    min={-25}
+                    max={25}
+                    step={0.5}
+                    value={photoRotation}
+                    onChange={(e) => setPhotoRotation(Number(e.target.value))}
+                    className="flex-1 accent-[#0089C7] cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPhotoRotation((r) => Math.min(25, Number((r + 0.5).toFixed(1))))
+                    }
+                    className="px-1.5 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] text-slate-700 cursor-pointer"
+                    title="Tilt Clockwise"
+                  >
+                    +0.5°
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPhotoRotation(0)}
+                    className="px-1.5 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-medium text-slate-700 cursor-pointer"
+                    title="Reset Tilt to 0°"
+                  >
+                    0°
+                  </button>
+                  <span className="font-mono text-[11px] text-slate-600 w-12 text-right">
+                    {photoRotation > 0 ? `+${photoRotation.toFixed(1)}°` : `${photoRotation.toFixed(1)}°`}
+                  </span>
                 </div>
               </div>
             )}

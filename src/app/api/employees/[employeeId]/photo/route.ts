@@ -128,6 +128,7 @@ const photoAdjustSchema = z.object({
   zoom: z.number().min(0.8).max(2.5),
   offsetX: z.number().min(-50).max(50),
   offsetY: z.number().min(-50).max(50),
+  rotation: z.number().min(-25).max(25).optional(),
 });
 
 export async function PATCH(
@@ -164,6 +165,7 @@ export async function PATCH(
       photo_zoom: Number(parsed.data.zoom.toFixed(2)),
       photo_offset_x: Number(parsed.data.offsetX.toFixed(1)),
       photo_offset_y: Number(parsed.data.offsetY.toFixed(1)),
+      photo_rotation: Number((parsed.data.rotation ?? 0).toFixed(1)),
       pdf_storage_key: null,
       generation_status: nextStatus,
     });

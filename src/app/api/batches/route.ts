@@ -221,6 +221,7 @@ export async function POST(req: Request) {
           photo_zoom: 1,
           photo_offset_x: 0,
           photo_offset_y: 0,
+          photo_rotation: 0,
           office_id: row.office_id,
           pdf_storage_key: null,
           generation_status: isValid ? "valid" : "invalid",

@@ -15,6 +15,7 @@ export interface CardEmployeeData {
   photoZoom?: number;
   photoOffsetX?: number;
   photoOffsetY?: number;
+  photoRotation?: number;
   officeAddress?: string;
 }
 
@@ -65,9 +66,10 @@ function renderCardPairMarkup(employee: CardEmployeeData): string {
   const zoom = employee.photoZoom ?? 1;
   const offsetX = employee.photoOffsetX ?? 0;
   const offsetY = employee.photoOffsetY ?? 0;
+  const rotation = employee.photoRotation ?? 0;
 
   const photoBlock = employee.photoDataUrl
-    ? `<img src="${employee.photoDataUrl}" alt="${escapeHtml(employee.name)}" class="photo-img" style="transform: translate(${offsetX}%, ${offsetY}%) scale(${zoom}); transform-origin: center center;" />`
+    ? `<img src="${employee.photoDataUrl}" alt="${escapeHtml(employee.name)}" class="photo-img" style="transform: translate(${offsetX}%, ${offsetY}%) rotate(${rotation}deg) scale(${zoom}); transform-origin: center center;" />`
     : `<div class="photo-placeholder">PHOTO</div>`;
 
   const defaultAddress =

@@ -73,6 +73,7 @@ export interface EmployeeRecord {
   photo_zoom: number;
   photo_offset_x: number;
   photo_offset_y: number;
+  photo_rotation: number;
   office_id: string;
   pdf_storage_key: string | null;
   generation_status: GenerationStatus;
@@ -140,6 +141,7 @@ export function getDb(): DatabaseSync {
       photo_zoom REAL NOT NULL DEFAULT 1,
       photo_offset_x REAL NOT NULL DEFAULT 0,
       photo_offset_y REAL NOT NULL DEFAULT 0,
+      photo_rotation REAL NOT NULL DEFAULT 0,
       office_id TEXT NOT NULL DEFAULT 'mumbai-hq',
       pdf_storage_key TEXT,
       generation_status TEXT NOT NULL DEFAULT 'pending',
@@ -166,6 +168,9 @@ export function getDb(): DatabaseSync {
   }
   if (!colNames.has("photo_offset_y")) {
     db.exec("ALTER TABLE employees ADD COLUMN photo_offset_y REAL NOT NULL DEFAULT 0;");
+  }
+  if (!colNames.has("photo_rotation")) {
+    db.exec("ALTER TABLE employees ADD COLUMN photo_rotation REAL NOT NULL DEFAULT 0;");
   }
   if (!colNames.has("office_id")) {
     db.exec("ALTER TABLE employees ADD COLUMN office_id TEXT NOT NULL DEFAULT 'mumbai-hq';");
@@ -505,6 +510,8 @@ function mapEmployeeRow(row: Record<string, unknown>): EmployeeRecord {
       typeof row.photo_offset_x === "number" ? row.photo_offset_x : 0,
     photo_offset_y:
       typeof row.photo_offset_y === "number" ? row.photo_offset_y : 0,
+    photo_rotation:
+      typeof row.photo_rotation === "number" ? row.photo_rotation : 0,
     office_id: (row.office_id as string) || "mumbai-hq",
     pdf_storage_key: (row.pdf_storage_key as string | null) ?? null,
     generation_status: row.generation_status as GenerationStatus,
@@ -523,12 +530,13 @@ export async function insertEmployees(
     | "photo_zoom"
     | "photo_offset_x"
     | "photo_offset_y"
+    | "photo_rotation"
     | "office_id"
   > &
     Partial<
       Pick<
         EmployeeRecord,
-        "photo_zoom" | "photo_offset_x" | "photo_offset_y" | "office_id"
+        "photo_zoom" | "photo_offset_x" | "photo_offset_y" | "photo_rotation" | "office_id"
       >
     >)[]
 ): Promise<void> {
@@ -542,6 +550,7 @@ export async function insertEmployees(
       photo_zoom: emp.photo_zoom ?? 1.05,
       photo_offset_x: emp.photo_offset_x ?? 0,
       photo_offset_y: emp.photo_offset_y ?? 0,
+      photo_rotation: emp.photo_rotation ?? 0,
       office_id: emp.office_id ?? "mumbai-hq",
       created_at: now,
       updated_at: now,
@@ -555,10 +564,10 @@ export async function insertEmployees(
     INSERT INTO employees (
       id, batch_id, row_number, employee_id, name, dob, gender, doj,
       designation, uid, emergency_contact, blood_group, photo_filename,
-      photo_storage_key, photo_zoom, photo_offset_x, photo_offset_y, office_id,
+      photo_storage_key, photo_zoom, photo_offset_x, photo_offset_y, photo_rotation, office_id,
       pdf_storage_key, generation_status, generation_error,
       validation_errors, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   db.exec("BEGIN");
@@ -582,6 +591,7 @@ export async function insertEmployees(
         emp.photo_zoom ?? 1.05,
         emp.photo_offset_x ?? 0,
         emp.photo_offset_y ?? 0,
+        emp.photo_rotation ?? 0,
         emp.office_id ?? "mumbai-hq",
         emp.pdf_storage_key,
         emp.generation_status,
@@ -665,6 +675,7 @@ export async function updateEmployee(
     photo_zoom: number;
     photo_offset_x: number;
     photo_offset_y: number;
+    photo_rotation: number;
     office_id: string;
     pdf_storage_key: string | null;
     generation_status: GenerationStatus;
@@ -703,6 +714,10 @@ export async function updateEmployee(
   if (updates.photo_offset_y !== undefined) {
     fields.push("photo_offset_y = ?");
     values.push(updates.photo_offset_y);
+  }
+  if (updates.photo_rotation !== undefined) {
+    fields.push("photo_rotation = ?");
+    values.push(updates.photo_rotation);
   }
   if (updates.office_id !== undefined) {
     fields.push("office_id = ?");

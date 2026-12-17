@@ -55,6 +55,7 @@ export async function buildCardData(
     photoZoom: employee.photo_zoom,
     photoOffsetX: employee.photo_offset_x,
     photoOffsetY: employee.photo_offset_y,
+    photoRotation: employee.photo_rotation,
     officeAddress: getOfficeById(employee.office_id).address,
   };
 }
