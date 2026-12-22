@@ -188,7 +188,12 @@ export async function POST(req: Request) {
     let totalValid = 0;
     let totalInvalid = 0;
 
-    const uploadTasks: Array<() => Promise<unknown>> = [];
+    const uploadTasks: Array<() => Promise<unknown>> = [
+      () =>
+        savePrivateFile(`uploads/${uploadId}/source.xlsx`, excelBuf, {
+          skipDeleteCheck: true,
+        }),
+    ];
 
     for (const [officeId, officeRows] of groupedByOffice.entries()) {
       const batchId = crypto.randomUUID();
@@ -196,10 +201,6 @@ export async function POST(req: Request) {
       const batchName = multiLocation
         ? `${baseBatchName} — ${office.city}`
         : baseBatchName;
-
-      uploadTasks.push(() =>
-        savePrivateFile(`batches/${batchId}/source.xlsx`, excelBuf)
-      );
 
       let validCount = 0;
       let invalidCount = 0;
@@ -220,7 +221,9 @@ export async function POST(req: Request) {
         if (pyEnhanced) {
           photoStorageKey = `batches/${batchId}/photos/${safeEmpId}.png`;
           const key = photoStorageKey;
-          uploadTasks.push(() => savePrivateFile(key, pyEnhanced));
+          uploadTasks.push(() =>
+            savePrivateFile(key, pyEnhanced, { skipDeleteCheck: true })
+          );
           if (!resolvedPhotoName) {
             resolvedPhotoName = `${safeEmpId}.png`;
           }
@@ -228,7 +231,9 @@ export async function POST(req: Request) {
           photoStorageKey = `batches/${batchId}/photos/${safeEmpId}${row.embeddedPhoto.ext}`;
           const key = photoStorageKey;
           const buf = row.embeddedPhoto.buffer;
-          uploadTasks.push(() => savePrivateFile(key, buf));
+          uploadTasks.push(() =>
+            savePrivateFile(key, buf, { skipDeleteCheck: true })
+          );
           if (!resolvedPhotoName) {
             resolvedPhotoName = `${safeEmpId}${row.embeddedPhoto.ext}`;
           }
@@ -243,7 +248,9 @@ export async function POST(req: Request) {
             photoStorageKey = `batches/${batchId}/photos/${safeEmpId}${matchedPhoto.ext}`;
             const key = photoStorageKey;
             const buf = matchedPhoto.buffer;
-            uploadTasks.push(() => savePrivateFile(key, buf));
+            uploadTasks.push(() =>
+              savePrivateFile(key, buf, { skipDeleteCheck: true })
+            );
             if (!resolvedPhotoName) {
               resolvedPhotoName = matchedPhoto.filename;
             }
@@ -303,8 +310,8 @@ export async function POST(req: Request) {
       createdBatches.push(batch);
     }
 
-    // Upload all source.xlsx and photo files concurrently in chunks of 8
-    const CONCURRENCY = 8;
+    // Upload source.xlsx (once) and all photo files concurrently in chunks of 12
+    const CONCURRENCY = 12;
     for (let i = 0; i < uploadTasks.length; i += CONCURRENCY) {
       await Promise.all(uploadTasks.slice(i, i + CONCURRENCY).map((fn) => fn()));
     }

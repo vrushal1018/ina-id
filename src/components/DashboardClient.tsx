@@ -31,6 +31,7 @@ import {
   Info,
 } from "lucide-react";
 import InteractiveTutorial from "@/components/InteractiveTutorial";
+import IdCardPreview from "@/components/IdCardPreview";
 import {
   OFFICE_LOCATIONS,
   DEFAULT_OFFICE_ID,
@@ -550,14 +551,15 @@ export default function DashboardClient({
     const onKeyDown = (e: KeyboardEvent) => previewKeyHandlerRef.current(e);
     window.addEventListener("keydown", onKeyDown);
 
-    // Prefetch adjacent cards in the background so Next/Prev switching is instant
+    // Prefetch adjacent card photos so Next/Prev switching is instant
     const list = filteredEmployees.length > 0 ? filteredEmployees : employees;
     const idx = list.findIndex((e) => e.id === previewEmployee.id);
     if (idx !== -1) {
-      for (const adjIdx of [idx + 1, idx - 1]) {
-        const adj = list[adjIdx];
-        if (adj) {
-          void fetch(getPreviewUrl(adj), { priority: "low" } as RequestInit).catch(() => { });
+      for (const offset of [1, 2, 3, -1, -2]) {
+        const adj = list[idx + offset];
+        if (adj?.photo_storage_key) {
+          const img = new window.Image();
+          img.src = `/api/employees/${adj.id}/photo`;
         }
       }
     }
@@ -1243,25 +1245,13 @@ export default function DashboardClient({
                 </button>
               </div>
             </div>
-            <div className="flex-1 bg-slate-200 overflow-auto p-2">
-              <iframe
-                ref={previewIframeRef}
-                src={getPreviewUrl(previewEmployee)}
-                onLoad={() => {
-                  applyLivePhotoTransform(
-                    photoZoom,
-                    photoOffsetX,
-                    photoOffsetY,
-                    photoRotation
-                  );
-                  const doc = previewIframeRef.current?.contentDocument;
-                  if (doc) {
-                    doc.onkeydown = (e: KeyboardEvent) =>
-                      previewKeyHandlerRef.current(e);
-                  }
-                }}
-                title="ID Card Preview"
-                className="w-full h-[410px] rounded-lg border-0 bg-transparent"
+            <div className="flex-1 bg-slate-200 overflow-auto p-2 flex items-center justify-center min-h-[380px]">
+              <IdCardPreview
+                employee={previewEmployee}
+                photoZoom={photoZoom}
+                photoOffsetX={photoOffsetX}
+                photoOffsetY={photoOffsetY}
+                photoRotation={photoRotation}
               />
             </div>
 
