@@ -68,6 +68,13 @@ class IDPhotoProcessor:
             pil_rgba = Image.fromarray(out_data).convert("RGBA")
         else:
             pil_rgba = Image.open(io.BytesIO(out_data)).convert("RGBA")
+        # Safety guard: if rembg accidentally wipes out the person (low foreground ratio),
+        # keep the original image untouched instead of turning the portrait white.
+        alpha = np.array(pil_rgba)[:, :, 3]
+        fg_ratio = float(np.mean(alpha > 128))
+        if fg_ratio < 0.22 or fg_ratio > 0.96:
+            return bgr
+
         white_bg = Image.new("RGBA", pil_rgba.size, (255, 255, 255, 255))
         composited = Image.alpha_composite(white_bg, pil_rgba).convert("RGB")
         return cv2.cvtColor(np.array(composited), cv2.COLOR_RGB2BGR)
