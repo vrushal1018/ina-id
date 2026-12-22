@@ -162,6 +162,27 @@ class IDPhotoProcessor:
         cropped = bgr[y1:y2, x1:x2]
         return cropped if cropped.size > 0 else bgr
 
+    def _enhance_clarity(self, bgr: np.ndarray) -> np.ndarray:
+        """Applies gentle luminance CLAHE + unsharp mask while keeping pure white backgrounds untouched."""
+        lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+        l_ch, a_ch, b_ch = cv2.split(lab)
+
+        # Gentle local contrast enhancement on luminance
+        clahe = cv2.createCLAHE(clipLimit=1.35, tileGridSize=(6, 6))
+        l_clahe = clahe.apply(l_ch)
+        l_blend = cv2.addWeighted(l_ch, 0.55, l_clahe, 0.45, 0)
+
+        # Unsharp mask for crisp eyes, hair, and facial edges
+        blur = cv2.GaussianBlur(l_blend, (0, 0), 1.1)
+        l_sharp = cv2.addWeighted(l_blend, 1.55, blur, -0.55, 0)
+
+        # Keep near-white background pixels pure white
+        is_white = (bgr[:, :, 0] >= 248) & (bgr[:, :, 1] >= 248) & (bgr[:, :, 2] >= 248)
+        out_lab = cv2.merge([l_sharp, a_ch, b_ch])
+        out_bgr = cv2.cvtColor(out_lab, cv2.COLOR_LAB2BGR)
+        out_bgr[is_white] = (255, 255, 255)
+        return out_bgr
+
     def enhance_and_resize(
         self,
         input_path: str,
@@ -172,19 +193,24 @@ class IDPhotoProcessor:
         if img is None:
             return False
 
-        # Stage 1: rembg u2net_human_seg -> pure white background
+        # Stage 1: rembg u2net_human_seg -> pure white background (with white-bg skip & fg_ratio guard)
         img = self._remove_bg_to_white(img)
 
         # Stage 2: MediaPipe face alignment & uniform head/shoulders crop
         target_w, target_h = target_size
         img = self._align_and_crop_face(img, target_aspect=target_w / target_h)
 
-        # Stage 3: FSRCNN 3x AI upscaling + INTER_AREA clean resize
+        # Stage 3: FSRCNN 3x AI upscaling + proper interpolation (LANCZOS4 for upscale, AREA for downscale)
         h, w = img.shape[:2]
         if w < target_w or h < target_h:
             img = self.sr.upsample(img)
 
-        final_hd = cv2.resize(img, (target_w, target_h), interpolation=cv2.INTER_AREA)
+        cur_h, cur_w = img.shape[:2]
+        interp = cv2.INTER_AREA if (cur_w > target_w or cur_h > target_h) else cv2.INTER_LANCZOS4
+        final_hd = cv2.resize(img, (target_w, target_h), interpolation=interp)
+
+        # Stage 4: Print clarity enhancement (CLAHE + unsharp mask)
+        final_hd = self._enhance_clarity(final_hd)
 
         out_dir = os.path.dirname(output_path)
         if out_dir:
