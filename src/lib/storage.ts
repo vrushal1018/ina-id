@@ -19,13 +19,18 @@ function normalizeKey(storageKey: string): string {
 }
 
 const MAX_CACHE_ENTRIES = 80;
+const CACHE_TTL_MS = 2 * 60 * 1000;
+interface CacheEntry {
+  buf: Buffer;
+  ts: number;
+}
 declare global {
-  var __inaPhotoCache: Map<string, Buffer> | undefined;
+  var __inaPhotoCache: Map<string, CacheEntry> | undefined;
 }
 
-function getPhotoCache(): Map<string, Buffer> {
+function getPhotoCache(): Map<string, CacheEntry> {
   if (!globalThis.__inaPhotoCache) {
-    globalThis.__inaPhotoCache = new Map<string, Buffer>();
+    globalThis.__inaPhotoCache = new Map<string, CacheEntry>();
   }
   return globalThis.__inaPhotoCache;
 }
@@ -34,7 +39,7 @@ function cacheSet(key: string, buf: Buffer) {
   if (!key.includes("/photos/")) return;
   const cache = getPhotoCache();
   if (cache.has(key)) cache.delete(key);
-  cache.set(key, buf);
+  cache.set(key, { buf, ts: Date.now() });
   if (cache.size > MAX_CACHE_ENTRIES) {
     const oldest = cache.keys().next().value;
     if (oldest) cache.delete(oldest);
@@ -85,10 +90,12 @@ export async function readPrivateFile(storageKey: string): Promise<Buffer> {
   const cache = getPhotoCache();
   if (cache.has(key)) {
     const hit = cache.get(key)!;
-    // Refresh LRU order
+    if (Date.now() - hit.ts < CACHE_TTL_MS) {
+      cache.delete(key);
+      cache.set(key, hit);
+      return hit.buf;
+    }
     cache.delete(key);
-    cache.set(key, hit);
-    return hit;
   }
 
   if (isMongoConfigured()) {

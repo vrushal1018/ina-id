@@ -86,6 +86,7 @@ interface EmployeeItem {
   photo_offset_y?: number;
   photo_rotation?: number;
   office_id?: string;
+  updated_at?: string;
   pdf_storage_key: string | null;
   generation_status: string;
   generation_error: string | null;
@@ -561,7 +562,7 @@ export default function DashboardClient({
         const adj = list[idx + offset];
         if (adj?.photo_storage_key) {
           const img = new window.Image();
-          img.src = `/api/employees/${adj.id}/photo`;
+          img.src = `/api/employees/${adj.id}/photo${adj.updated_at ? `?v=${encodeURIComponent(adj.updated_at)}` : ""}`;
         }
       }
     }
