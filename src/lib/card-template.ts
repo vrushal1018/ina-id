@@ -434,7 +434,7 @@ function renderIdCardDocument(
       z-index: 2;
       display: flex;
       flex-direction: column;
-      gap: 1.05mm;
+      gap: 0.9mm;
     }
 
     .field-row {
@@ -470,9 +470,11 @@ function renderIdCardDocument(
     }
 
     .field-underline {
-      border-bottom: 0.25mm solid #334155;
-      min-height: 2.3mm;
+      border-bottom: 0.22mm solid #475569;
+      height: 1.8mm;
+      line-height: 1;
       display: inline-block;
+      margin-right: 1.5mm;
     }
 
     .signatories {
@@ -494,9 +496,9 @@ function renderIdCardDocument(
     .auth-stamp {
       position: absolute;
       left: 50%;
-      bottom: 5.5mm;
+      bottom: 4.8mm;
       transform: translateX(-50%);
-      width: 13.5mm;
+      width: 11.8mm;
       height: auto;
       pointer-events: none;
       z-index: 4;
