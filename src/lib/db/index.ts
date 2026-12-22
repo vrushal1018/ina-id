@@ -395,33 +395,21 @@ export async function getBatchById(
 export async function listBatches(): Promise<BatchRecord[]> {
   if (isMongoConfigured()) {
     const db = await getMongoDb();
-    const hasActive = await db
-      .collection("batches")
-      .countDocuments({ is_active: true }, { limit: 1 });
-    const filter = hasActive > 0 ? { is_active: true } : { is_active: { $ne: false } };
     const docs = await db
       .collection("batches")
-      .find(filter)
+      .find({ is_active: true })
       .sort({ created_at: -1 })
       .toArray();
     return docs.map((d) => toPlainRow<BatchRecord>(d)!);
   }
   const db = getDb();
-  const hasActive = db
-    .prepare("SELECT 1 FROM batches WHERE is_active = 1 LIMIT 1")
-    .get();
   const rows = db
     .prepare(
-      hasActive
-        ? `SELECT b.*, u.name as uploaded_by_name
-           FROM batches b
-           LEFT JOIN users u ON u.id = b.uploaded_by
-           WHERE b.is_active = 1
-           ORDER BY b.created_at DESC`
-        : `SELECT b.*, u.name as uploaded_by_name
-           FROM batches b
-           LEFT JOIN users u ON u.id = b.uploaded_by
-           ORDER BY b.created_at DESC`
+      `SELECT b.*, u.name as uploaded_by_name
+       FROM batches b
+       LEFT JOIN users u ON u.id = b.uploaded_by
+       WHERE b.is_active = 1
+       ORDER BY b.created_at DESC`
     )
     .all();
   return rows.map((row) => toPlainRow<BatchRecord>(row)!);
