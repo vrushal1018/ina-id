@@ -17,6 +17,7 @@ export interface CardEmployeeData {
   photoOffsetY?: number;
   photoRotation?: number;
   officeAddress?: string;
+  blank?: boolean;
 }
 
 function escapeHtml(str: string): string {
@@ -97,9 +98,17 @@ function renderCardPairMarkup(employee: CardEmployeeData): string {
   const offsetY = employee.photoOffsetY ?? 0;
   const rotation = employee.photoRotation ?? 0;
 
-  const photoBlock = employee.photoDataUrl
-    ? `<img src="${employee.photoDataUrl}" alt="${escapeHtml(employee.name)}" class="photo-img" style="transform: translate(${offsetX}%, ${offsetY}%) rotate(${rotation}deg) scale(${zoom}); transform-origin: center center;" />`
-    : `<div class="photo-placeholder">PHOTO</div>`;
+  const isBlank = Boolean(employee.blank);
+  const photoBlock = isBlank
+    ? ""
+    : employee.photoDataUrl
+      ? `<img src="${employee.photoDataUrl}" alt="${escapeHtml(employee.name)}" class="photo-img" style="transform: translate(${offsetX}%, ${offsetY}%) rotate(${rotation}deg) scale(${zoom}); transform-origin: center center;" />`
+      : `<div class="photo-placeholder">PHOTO</div>`;
+
+  const valHtml = (v: string) =>
+    isBlank
+      ? `<span class="field-value field-underline">&nbsp;</span>`
+      : `<span class="field-value">${escapeHtml(v || "-")}</span>`;
 
   const defaultAddress =
     "1st Floor, C Wing, MBC Tech Park,\nMBC Compound, Sainath Nagar,\nKasarvadavli, Ghodbunder Road, Thane West,\nMumbai - 400615, Maharashtra, India";
@@ -136,55 +145,55 @@ function renderCardPairMarkup(employee: CardEmployeeData): string {
           <div class="field-row">
             <span class="field-label">Name</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.name || "-")}</span>
+            ${valHtml(employee.name)}
           </div>
 
           <div class="field-row">
             <span class="field-label">Date of birth</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.dob || "-")}</span>
+            ${valHtml(employee.dob)}
           </div>
 
           <div class="field-row">
             <span class="field-label">Gender</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.gender || "-")}</span>
+            ${valHtml(employee.gender)}
           </div>
 
           <div class="field-row">
             <span class="field-label">Date of joining</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.doj || "-")}</span>
+            ${valHtml(employee.doj)}
           </div>
 
           <div class="field-row">
             <span class="field-label">Designation</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.designation || "-")}</span>
+            ${valHtml(employee.designation)}
           </div>
 
           <div class="field-row">
             <span class="field-label">UID</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.uid || "-")}</span>
+            ${valHtml(employee.uid)}
           </div>
 
           <div class="field-row">
             <span class="field-label">Emergency no.</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.emergency_contact || "-")}</span>
+            ${valHtml(employee.emergency_contact)}
           </div>
 
           <div class="field-row">
             <span class="field-label">Employee ID</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.employee_id || "-")}</span>
+            ${valHtml(employee.employee_id)}
           </div>
 
           <div class="field-row">
             <span class="field-label">Blood group</span>
             <span class="field-colon">:</span>
-            <span class="field-value">${escapeHtml(employee.blood_group || "-")}</span>
+            ${valHtml(employee.blood_group)}
           </div>
           </div>
         </div>
@@ -458,6 +467,12 @@ function renderIdCardDocument(
       overflow: hidden;
       text-overflow: ellipsis;
       font-size: 5.9pt;
+    }
+
+    .field-underline {
+      border-bottom: 0.25mm solid #334155;
+      min-height: 2.3mm;
+      display: inline-block;
     }
 
     .signatories {
