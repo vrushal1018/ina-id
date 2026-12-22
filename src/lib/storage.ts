@@ -18,24 +18,50 @@ function normalizeKey(storageKey: string): string {
   return storageKey.replace(/\\/g, "/").replace(/^\/+/, "");
 }
 
+const MAX_CACHE_ENTRIES = 80;
+declare global {
+  var __inaPhotoCache: Map<string, Buffer> | undefined;
+}
+
+function getPhotoCache(): Map<string, Buffer> {
+  if (!globalThis.__inaPhotoCache) {
+    globalThis.__inaPhotoCache = new Map<string, Buffer>();
+  }
+  return globalThis.__inaPhotoCache;
+}
+
+function cacheSet(key: string, buf: Buffer) {
+  if (!key.includes("/photos/")) return;
+  const cache = getPhotoCache();
+  if (cache.has(key)) cache.delete(key);
+  cache.set(key, buf);
+  if (cache.size > MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest) cache.delete(oldest);
+  }
+}
+
 export async function savePrivateFile(
   storageKey: string,
-  data: Buffer | Uint8Array
+  data: Buffer | Uint8Array,
+  options?: { skipDeleteCheck?: boolean }
 ): Promise<string> {
   const key = normalizeKey(storageKey);
+  const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
 
   if (isMongoConfigured()) {
     const bucket = await getGridFsBucket();
-    const db = await getMongoDb();
-    const existing = await db
-      .collection("ina_files.files")
-      .find({ filename: key })
-      .toArray();
-    for (const file of existing) {
-      await bucket.delete(file._id);
+    if (!options?.skipDeleteCheck) {
+      const db = await getMongoDb();
+      const existing = await db
+        .collection("ina_files.files")
+        .find({ filename: key })
+        .toArray();
+      for (const file of existing) {
+        await bucket.delete(file._id);
+      }
     }
 
-    const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
     await new Promise<void>((resolve, reject) => {
       const uploadStream = bucket.openUploadStream(key);
       Readable.from(buf)
@@ -43,17 +69,27 @@ export async function savePrivateFile(
         .on("finish", () => resolve())
         .on("error", reject);
     });
+    cacheSet(key, buf);
     return key;
   }
 
   const fullPath = resolveSafePath(key);
   await fs.mkdir(path.dirname(fullPath), { recursive: true });
-  await fs.writeFile(fullPath, data);
+  await fs.writeFile(fullPath, buf);
+  cacheSet(key, buf);
   return key;
 }
 
 export async function readPrivateFile(storageKey: string): Promise<Buffer> {
   const key = normalizeKey(storageKey);
+  const cache = getPhotoCache();
+  if (cache.has(key)) {
+    const hit = cache.get(key)!;
+    // Refresh LRU order
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit;
+  }
 
   if (isMongoConfigured()) {
     const bucket = await getGridFsBucket();
@@ -64,11 +100,15 @@ export async function readPrivateFile(storageKey: string): Promise<Buffer> {
       stream.on("end", () => resolve());
       stream.on("error", reject);
     });
-    return Buffer.concat(chunks);
+    const out = Buffer.concat(chunks);
+    cacheSet(key, out);
+    return out;
   }
 
   const fullPath = resolveSafePath(key);
-  return fs.readFile(fullPath);
+  const out = await fs.readFile(fullPath);
+  cacheSet(key, out);
+  return out;
 }
 
 export async function fileExists(storageKey: string): Promise<boolean> {

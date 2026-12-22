@@ -126,10 +126,10 @@ class IDPhotoProcessor:
         crop_w = crop_h * target_aspect
 
         # Place eye line at ~42% from top of crop box (leaves clean headroom for hair)
-        x1 = int(round(eye_cx - crop_w / 2.0))
-        y1 = int(round(eye_cy - crop_h * 0.42))
-        x2 = int(round(x1 + crop_w))
-        y2 = int(round(y1 + crop_h))
+        x1 = round(eye_cx - crop_w / 2.0)
+        y1 = round(eye_cy - crop_h * 0.42)
+        x2 = round(x1 + crop_w)
+        y2 = round(y1 + crop_h)
 
         # Pad with pure white if crop extends outside image bounds
         pad_left = max(0, -x1)

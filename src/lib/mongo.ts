@@ -38,6 +38,7 @@ export async function getMongoDb(): Promise<Db> {
     await users.createIndex({ email: 1 }, { unique: true });
     await db.collection("batches").createIndex({ created_at: -1 });
     await db.collection("employees").createIndex({ batch_id: 1, row_number: 1 });
+    await db.collection("ina_files.files").createIndex({ filename: 1 });
 
     const existingCount = await users.countDocuments();
     if (existingCount === 0) {
