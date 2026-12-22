@@ -105,9 +105,9 @@ function renderCardPairMarkup(employee: CardEmployeeData): string {
       ? `<img src="${employee.photoDataUrl}" alt="${escapeHtml(employee.name)}" class="photo-img" style="transform: translate(${offsetX}%, ${offsetY}%) rotate(${rotation}deg) scale(${zoom}); transform-origin: center center;" />`
       : `<div class="photo-placeholder">PHOTO</div>`;
 
-  const valHtml = (v: string) =>
+  const valHtml = (v: string, maxWidth?: string) =>
     isBlank
-      ? `<span class="field-value field-underline">&nbsp;</span>`
+      ? `<span class="field-value field-underline"${maxWidth ? ` style="max-width: ${maxWidth};"` : ""}>&nbsp;</span>`
       : `<span class="field-value">${escapeHtml(v || "-")}</span>`;
 
   const defaultAddress =
@@ -157,7 +157,7 @@ function renderCardPairMarkup(employee: CardEmployeeData): string {
           <div class="field-row">
             <span class="field-label">Gender</span>
             <span class="field-colon">:</span>
-            ${valHtml(employee.gender)}
+            ${valHtml(employee.gender, "10mm")}
           </div>
 
           <div class="field-row">
@@ -187,13 +187,13 @@ function renderCardPairMarkup(employee: CardEmployeeData): string {
           <div class="field-row">
             <span class="field-label">Employee ID</span>
             <span class="field-colon">:</span>
-            ${valHtml(employee.employee_id)}
+            ${valHtml(employee.employee_id, "12mm")}
           </div>
 
           <div class="field-row">
             <span class="field-label">Blood group</span>
             <span class="field-colon">:</span>
-            ${valHtml(employee.blood_group)}
+            ${valHtml(employee.blood_group, "10mm")}
           </div>
           </div>
         </div>
@@ -434,7 +434,7 @@ function renderIdCardDocument(
       z-index: 2;
       display: flex;
       flex-direction: column;
-      gap: 0.9mm;
+      gap: 1.15mm;
     }
 
     .field-row {
@@ -445,11 +445,12 @@ function renderIdCardDocument(
     }
 
     .field-label {
-      width: 15mm;
+      width: 17.2mm;
       flex-shrink: 0;
       color: #334155;
       font-weight: 500;
       font-size: 6pt;
+      white-space: nowrap;
     }
 
     .field-colon {
@@ -484,7 +485,7 @@ function renderIdCardDocument(
       justify-content: space-between;
       align-items: flex-end;
       padding: 0 0.5mm;
-      margin-top: 2mm;
+      margin-top: 6mm;
     }
 
     .sig-block {
