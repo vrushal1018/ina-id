@@ -183,7 +183,7 @@ export default function IdCardPreview({
               </div>
             </div>
 
-            <div className="flex flex-col" style={{ gap: "1.05mm" }}>
+            <div className="flex flex-col" style={{ gap: "1.15mm" }}>
               {[
                 ["Name", employee.name],
                 ["Date of birth", employee.dob],
@@ -201,9 +201,9 @@ export default function IdCardPreview({
                   style={{ fontSize: "6.3pt", lineHeight: 1.22 }}
                 >
                   <span
-                    className="shrink-0"
+                    className="shrink-0 whitespace-nowrap"
                     style={{
-                      width: "15mm",
+                      width: "17.2mm",
                       color: "#334155",
                       fontWeight: 500,
                       fontSize: "6pt",
@@ -234,7 +234,7 @@ export default function IdCardPreview({
 
           <div
             className="relative flex justify-between items-end"
-            style={{ zIndex: 2, padding: "0 0.5mm", marginTop: "2mm" }}
+            style={{ zIndex: 2, padding: "0 0.5mm", marginTop: "6mm" }}
           >
             <div className="text-center relative" style={{ width: "17.5mm" }}>
               <div
