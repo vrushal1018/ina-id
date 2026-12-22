@@ -15,6 +15,7 @@ export interface PreviewEmployeeData {
   blood_group: string;
   photo_storage_key: string | null;
   office_id?: string;
+  updated_at?: string;
 }
 
 const InaMarkSvg = ({ fill }: { fill: string }) => (
@@ -48,7 +49,7 @@ export default function IdCardPreview({
   const office = getOfficeById(employee.office_id);
   const addressLines = (office.address || "").split("\n");
   const photoUrl = employee.photo_storage_key
-    ? `/api/employees/${employee.id}/photo`
+    ? `/api/employees/${employee.id}/photo${employee.updated_at ? `?v=${encodeURIComponent(employee.updated_at)}` : ""}`
     : null;
 
   return (
