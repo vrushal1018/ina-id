@@ -58,16 +58,72 @@ class IDPhotoProcessor:
         self.sr.readModel(fsrcnn_model_path)
         self.sr.setModel("fsrcnn", scale)
 
+    def _clean_residual_bg_edges(
+        self,
+        composited_bgr: np.ndarray,
+        orig_bgr: np.ndarray,
+        alpha: np.ndarray,
+    ) -> np.ndarray:
+        """Removes leftover vivid colored background patches (e.g. half-removed red/blue)
+        that rembg missed near the outer edges, using the median color of already-removed bg pixels."""
+        removed_mask = alpha < 40
+        if int(np.sum(removed_mask)) < 100:
+            return composited_bgr
+
+        bg_samples = orig_bgr[removed_mask]
+        bg_med = np.median(bg_samples, axis=0).astype(np.float32)
+
+        # Check saturation of the removed background in HSV
+        bg_hsv = cv2.cvtColor(np.uint8([[bg_med]]), cv2.COLOR_BGR2HSV)[0, 0]
+        if int(bg_hsv[1]) < 80:
+            return composited_bgr
+
+        # Compute color distance from removed background color and pixel saturation
+        diff = orig_bgr.astype(np.float32) - bg_med
+        dist = np.sqrt(np.sum(diff * diff, axis=2))
+        hsv = cv2.cvtColor(orig_bgr, cv2.COLOR_BGR2HSV)
+        sat = hsv[:, :, 1]
+
+        # Candidate pixels: still opaque, strongly saturated like the removed bg, close in color
+        candidates = (alpha >= 128) & (sat >= 90) & (dist <= 60.0)
+        if not np.any(candidates):
+            return composited_bgr
+
+        # Only remove candidate components connected to the outer top/left/right border
+        h, w = candidates.shape
+        num_labels, labels = cv2.connectedComponents(candidates.astype(np.uint8))
+        if num_labels <= 1:
+            return composited_bgr
+
+        border_labels = set()
+        border_labels.update(np.unique(labels[0, :]).tolist())
+        border_labels.update(np.unique(labels[: int(h * 0.8), 0]).tolist())
+        border_labels.update(np.unique(labels[: int(h * 0.8), w - 1]).tolist())
+        border_labels.discard(0)
+
+        if not border_labels:
+            return composited_bgr
+
+        residual_mask = np.isin(labels, list(border_labels))
+        out = composited_bgr.copy()
+        out[residual_mask] = (255, 255, 255)
+        return out
+
     def _remove_bg_to_white(self, bgr: np.ndarray) -> np.ndarray:
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         pil_in = Image.fromarray(rgb)
-        out_data = remove(pil_in, session=self.rembg_session)
+        out_data = remove(
+            pil_in,
+            session=self.rembg_session,
+            post_process_mask=True,
+        )
         if isinstance(out_data, Image.Image):
             pil_rgba = out_data.convert("RGBA")
         elif isinstance(out_data, np.ndarray):
             pil_rgba = Image.fromarray(out_data).convert("RGBA")
         else:
             pil_rgba = Image.open(io.BytesIO(out_data)).convert("RGBA")
+
         # Safety guard: if rembg accidentally wipes out the person (low foreground ratio),
         # keep the original image untouched instead of turning the portrait white.
         alpha = np.array(pil_rgba)[:, :, 3]
@@ -77,7 +133,8 @@ class IDPhotoProcessor:
 
         white_bg = Image.new("RGBA", pil_rgba.size, (255, 255, 255, 255))
         composited = Image.alpha_composite(white_bg, pil_rgba).convert("RGB")
-        return cv2.cvtColor(np.array(composited), cv2.COLOR_RGB2BGR)
+        composited_bgr = cv2.cvtColor(np.array(composited), cv2.COLOR_RGB2BGR)
+        return self._clean_residual_bg_edges(composited_bgr, bgr, alpha)
 
     def _align_and_crop_face(
         self, bgr: np.ndarray, target_aspect: float = 400 / 500
@@ -162,6 +219,27 @@ class IDPhotoProcessor:
         cropped = bgr[y1:y2, x1:x2]
         return cropped if cropped.size > 0 else bgr
 
+    def _enhance_clarity(self, bgr: np.ndarray) -> np.ndarray:
+        """Applies gentle luminance CLAHE + unsharp mask while keeping pure white backgrounds untouched."""
+        lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+        l_ch, a_ch, b_ch = cv2.split(lab)
+
+        # Gentle local contrast enhancement on luminance
+        clahe = cv2.createCLAHE(clipLimit=1.35, tileGridSize=(6, 6))
+        l_clahe = clahe.apply(l_ch)
+        l_blend = cv2.addWeighted(l_ch, 0.55, l_clahe, 0.45, 0)
+
+        # Unsharp mask for crisp eyes, hair, and facial edges
+        blur = cv2.GaussianBlur(l_blend, (0, 0), 1.1)
+        l_sharp = cv2.addWeighted(l_blend, 1.55, blur, -0.55, 0)
+
+        # Keep near-white background pixels pure white
+        is_white = (bgr[:, :, 0] >= 248) & (bgr[:, :, 1] >= 248) & (bgr[:, :, 2] >= 248)
+        out_lab = cv2.merge([l_sharp, a_ch, b_ch])
+        out_bgr = cv2.cvtColor(out_lab, cv2.COLOR_LAB2BGR)
+        out_bgr[is_white] = (255, 255, 255)
+        return out_bgr
+
     def enhance_and_resize(
         self,
         input_path: str,
@@ -172,19 +250,24 @@ class IDPhotoProcessor:
         if img is None:
             return False
 
-        # Stage 1: rembg u2net_human_seg -> pure white background
+        # Stage 1: rembg u2net_human_seg -> pure white background (with white-bg skip & fg_ratio guard)
         img = self._remove_bg_to_white(img)
 
         # Stage 2: MediaPipe face alignment & uniform head/shoulders crop
         target_w, target_h = target_size
         img = self._align_and_crop_face(img, target_aspect=target_w / target_h)
 
-        # Stage 3: FSRCNN 3x AI upscaling + INTER_AREA clean resize
+        # Stage 3: FSRCNN 3x AI upscaling + proper interpolation (LANCZOS4 for upscale, AREA for downscale)
         h, w = img.shape[:2]
         if w < target_w or h < target_h:
             img = self.sr.upsample(img)
 
-        final_hd = cv2.resize(img, (target_w, target_h), interpolation=cv2.INTER_AREA)
+        cur_h, cur_w = img.shape[:2]
+        interp = cv2.INTER_AREA if (cur_w > target_w or cur_h > target_h) else cv2.INTER_LANCZOS4
+        final_hd = cv2.resize(img, (target_w, target_h), interpolation=interp)
+
+        # Stage 4: Print clarity enhancement (CLAHE + unsharp mask)
+        final_hd = self._enhance_clarity(final_hd)
 
         out_dir = os.path.dirname(output_path)
         if out_dir:
