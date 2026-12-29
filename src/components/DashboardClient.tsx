@@ -1196,9 +1196,9 @@ export default function DashboardClient({
 
       {/* Card Preview Modal */}
       {previewEmployee && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-y-auto flex flex-col max-h-[95vh]">
+            <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">
                   ID Card Preview — {previewEmployee.name} (
@@ -1257,7 +1257,7 @@ export default function DashboardClient({
                 </button>
               </div>
             </div>
-            <div className="flex-1 bg-slate-200 overflow-auto p-2 flex items-center justify-center min-h-[380px]">
+            <div className="flex-1 bg-slate-200 overflow-auto p-2 flex items-center justify-center min-h-[260px]">
               <IdCardPreview
                 employee={previewEmployee}
                 photoZoom={photoZoom}
@@ -1268,7 +1268,7 @@ export default function DashboardClient({
             </div>
 
             {/* Reverse-Side Address Selector inside Preview */}
-            <div className="px-5 py-2.5 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
+            <div className="px-5 py-2.5 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                 <MapPin className="h-3.5 w-3.5 text-[#0089C7]" />
                 Back-Side Office Address:
@@ -1289,7 +1289,7 @@ export default function DashboardClient({
 
             {/* Interactive Photo Zoom & Alignment Controls */}
             {previewEmployee.photo_storage_key && (
-              <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 space-y-2.5">
+              <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 space-y-2.5 shrink-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-700">
                     Adjust Photo Zoom &amp; Center Alignment
